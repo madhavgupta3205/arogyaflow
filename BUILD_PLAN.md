@@ -31,7 +31,7 @@ ollama pull qwen2.5:3b
 ollama pull llama3.2:3b
 ollama pull qwen2.5:7b         # only if you have 16 GB+ RAM
 
-mkdir arogyaflow && cd arogyaflow && git init
+mkdir -p ~/Desktop/arogyaflow && cd ~/Desktop/arogyaflow && git init   # already done if you followed PLAYBOOK §1.3
 # copy PRD.md and CLAUDE.md here, then:
 claude
 ```

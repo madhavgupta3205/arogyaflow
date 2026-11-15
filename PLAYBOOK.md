@@ -38,12 +38,12 @@ claude --version
 
 ### 1.3 Project folder (exactly these files, nothing else)
 ```bash
-mkdir ~/arogyaflow && cd ~/arogyaflow
+mkdir ~/Desktop/arogyaflow && cd ~/Desktop/arogyaflow
 git init
 mkdir -p .claude/skills/arogya-ui
-# copy into ~/arogyaflow:
+# copy into ~/Desktop/arogyaflow:
 #   CLAUDE.md, PRD.md, BUILD_PLAN.md, PLAYBOOK.md
-#   SKILL.md  →  ~/arogyaflow/.claude/skills/arogya-ui/SKILL.md
+#   SKILL.md  →  ~/Desktop/arogyaflow/.claude/skills/arogya-ui/SKILL.md
 touch PROGRESS.md
 git add . && git commit -m "Project docs"
 ```
@@ -53,7 +53,7 @@ Optional but smart (a free backup in case your Mac dies): `gh auth login`, then 
 
 ### 1.4 First Claude Code start
 ```bash
-cd ~/arogyaflow
+cd ~/Desktop/arogyaflow
 claude
 ```
 - It asks you to **trust the folder** → yes.
@@ -81,13 +81,13 @@ Install the Claude app on your phone (type `/mobile` in Claude Code to get a QR 
 
 | Tab | Command | Purpose |
 |---|---|---|
-| 1. **Build** | `cd ~/arogyaflow && claude --remote-control "AROGYA build"` | Main Claude Code session |
+| 1. **Build** | `cd ~/Desktop/arogyaflow && claude --remote-control "AROGYA build"` | Main Claude Code session |
 | 2. **App** | `npm run dev` (once Day 1 is done) | Runs the app; open http://localhost:5173 |
-| 3. **Fusion** | `cd ~/arogyaflow && claude` | Parallel session, only for `fusion-service/` and `eval/` |
+| 3. **Fusion** | `cd ~/Desktop/arogyaflow && claude` | Parallel session, only for `fusion-service/` and `eval/` |
 | 4. **Shell** | plain terminal | `git log`, `npm run seed`, quick checks |
 
 Ollama and MongoDB run in the background (menu-bar app and `brew services`), so they don't need a tab.
-Open VS Code on `~/arogyaflow` beside it, only to **read** changes (Source Control panel shows every diff).
+Open VS Code on `~/Desktop/arogyaflow` beside it, only to **read** changes (Source Control panel shows every diff).
 
 ---
 
@@ -155,7 +155,7 @@ Remote Control lets you see and steer the session on **your Mac** from the Claud
 1. Make sure you're **present for the plan** (step 4 above). Approve it, then go.
 2. Start the session with remote control and keep-awake:
    ```bash
-   cd ~/arogyaflow
+   cd ~/Desktop/arogyaflow
    caffeinate -dis claude --remote-control "AROGYA p04"
    ```
    Or, inside an already-running session, type `/rc`.
