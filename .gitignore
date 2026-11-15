@@ -26,3 +26,6 @@ datasets/*
 !datasets/.gitkeep
 uploads/*
 !uploads/.gitkeep
+
+# Fusion model weights (downloaded by fusion-service/scripts/download_weights.sh)
+fusion-service/weights/
