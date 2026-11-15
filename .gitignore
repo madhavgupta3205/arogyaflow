@@ -1,0 +1,28 @@
+# Dependencies and builds
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Env and logs
+.env
+.env.*
+!.env.example
+*.log
+
+# OS / editor
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Data and runtime files (never commit)
+datasets/*
+!datasets/.gitkeep
+uploads/*
+!uploads/.gitkeep
