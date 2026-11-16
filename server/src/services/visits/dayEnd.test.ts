@@ -98,6 +98,34 @@ describe('closeDay — T16 / §21 E24', () => {
     expect(await get(v._id)).toMatchObject({ status: 'COMPLETED', outcome: 'NO_SHOW' });
   });
 
+  it('only closes visits of `date`: run next morning, day 2 patients survive; day 1 roster freed', async () => {
+    // Day 1: m1 calls A and never finishes; B is left waiting.
+    const a = await register(h, 'M', 'ROUTINE', at('15:00'));
+    const b = await register(h, 'M', 'ROUTINE', at('15:10'));
+    await callSpecific(ctx(h.m1, at('15:30')), a._id, 'last of the day');
+    expect((await rosterRow(h.m1))?.status).toBe('BUSY');
+
+    // Day 2 (closeDay for day 1 has not run yet).
+    await roster(NEXT_DATE, h.m2, '102');
+    await roster(NEXT_DATE, h.n1, '301');
+    const waiting = await register(h, 'M', 'ROUTINE', at('10:00', NEXT_DATE));
+    const missed = await register(h, 'M', 'ROUTINE', at('09:40', NEXT_DATE));
+    await callSpecific(ctx(h.m2, at('09:50', NEXT_DATE)), missed._id, 'day two call');
+    await markNotHere(ctx(h.m2, at('09:55', NEXT_DATE)), missed._id);
+    const called = await register(h, 'N', 'ROUTINE', at('09:45', NEXT_DATE));
+    await callSpecific(ctx(h.n1, at('10:01', NEXT_DATE)), called._id, 'day two call');
+
+    const r = await closeDay(sys(at('10:05', NEXT_DATE)), '2026-11-16');
+    expect(r).toEqual({ notSeen: 2, reviewsBackToReady: 0, noShow: 0 });
+    expect(await get(a._id)).toMatchObject({ status: 'COMPLETED', outcome: 'NOT_SEEN_DAY_END' });
+    expect(await get(b._id)).toMatchObject({ status: 'COMPLETED', outcome: 'NOT_SEEN_DAY_END' });
+    expect((await get(waiting._id))?.status).toBe('WAITING');
+    expect((await get(missed._id))?.status).toBe('MISSED');
+    expect((await get(called._id))?.status).toBe('CALLED');
+    expect((await rosterRow(h.m1))?.status).toBe('AVAILABLE'); // day 1 row freed
+    expect((await rosterRow(h.n1, NEXT_DATE))?.status).toBe('BUSY'); // day 2 untouched
+  });
+
   it('E24d: TESTS_PENDING and IN_CONSULT are untouched', async () => {
     const pending = await register(h, 'M', 'ROUTINE', at('14:00'));
     await callSpecific(ctx(h.m1, at('14:01')), pending._id, 'test setup');

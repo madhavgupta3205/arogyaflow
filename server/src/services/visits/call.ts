@@ -191,6 +191,7 @@ export async function startConsult(
   assertOwnPatient(visit, doctorId);
   const updated = await applyTransition(visit, 'T4', {
     set: { consultStartAt: ctx.now },
+    unset: ['consultEndAt'], // a stale end would make a negative §7.7 duration
     filter: { doctorId: oid(doctorId) },
   });
   emitVisitAndQueue(updated);

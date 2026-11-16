@@ -21,17 +21,24 @@ export interface DayEndResult {
  *    can check in next day)
  *  - MISSED (any lane)        → COMPLETED / NO_SHOW
  *  - TESTS_PENDING, REPORTS_READY, IN_CONSULT: untouched.
- * Doctors of CALLED visits that are closed are set back to AVAILABLE.
+ * Only visits of `date` are touched: WAITING/CALLED that arrived before that day's
+ * close, MISSED that were missed before it. A later run (e.g. next morning) never
+ * closes the new day's patients.
+ * Doctors of CALLED visits that are closed are set back to AVAILABLE on `date`'s roster.
  * Refuses to run before `opdCloseTime` on `date`.
  */
 export async function closeDay(ctx: SystemCtx, date: string): Promise<DayEndResult> {
   const s = await getSettings();
-  if (ctx.now.getTime() < istDateTime(date, s.opdCloseTime).getTime()) {
+  const closeAt = istDateTime(date, s.opdCloseTime);
+  if (ctx.now.getTime() < closeAt.getTime()) {
     throw new HttpError(409, 'OPD_STILL_OPEN', `OPD closes at ${s.opdCloseTime}`);
   }
-  const due = await Visit.find({ status: { $in: ['WAITING', 'CALLED', 'MISSED'] } }).lean<
-    LeanVisit[]
-  >();
+  const due = await Visit.find({
+    $or: [
+      { status: { $in: ['WAITING', 'CALLED'] }, arrivalAt: { $lt: closeAt } },
+      { status: 'MISSED', missedAt: { $lt: closeAt } },
+    ],
+  }).lean<LeanVisit[]>();
   const result: DayEndResult = { notSeen: 0, reviewsBackToReady: 0, noShow: 0 };
   const freed: { doctorId: Types.ObjectId; dept: DeptCode }[] = [];
 
@@ -61,6 +68,6 @@ export async function closeDay(ctx: SystemCtx, date: string): Promise<DayEndResu
     else result.noShow++;
     emitVisitAndQueue(updated);
   }
-  for (const f of freed) await freeDoctor(f.doctorId, f.dept, ctx.now);
+  for (const f of freed) await freeDoctor(f.doctorId, f.dept, ctx.now, date);
   return result;
 }

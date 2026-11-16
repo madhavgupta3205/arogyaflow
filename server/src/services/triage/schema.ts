@@ -16,3 +16,20 @@ export const triageInputSchema = z
   });
 
 export type TriageInputBody = z.infer<typeof triageInputSchema>;
+
+/**
+ * §8.7 LLM output shape. Unknown keys are dropped (zod strips them); a severity or
+ * language outside its enum is discarded (null). Unknown symptom / red-flag keys are
+ * dropped later, in the merge. Anything else malformed → the LLM result is ignored
+ * (`llmStatus = FAILED`, §8.4 step 3).
+ */
+export const LLM_SEVERITIES = ['mild', 'moderate', 'severe', 'unknown'] as const;
+export const LLM_LANGUAGES = ['en', 'hi', 'hinglish', 'pa', 'other'] as const;
+export const llmExtractionSchema = z.object({
+  symptoms: z.array(z.string()),
+  duration_days: z.number().nonnegative().nullable(),
+  severity: z.enum(LLM_SEVERITIES).nullable().catch(null),
+  red_flags: z.array(z.string()),
+  language: z.enum(LLM_LANGUAGES).nullable().catch(null),
+  summary_en: z.string(),
+});

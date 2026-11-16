@@ -86,6 +86,80 @@ describe('T1 / T2 — registration', () => {
     });
   });
 
+  it('§8.9: a band change without a reason → 400, no visit, no token used', async () => {
+    for (const changeReason of [undefined, '   ']) {
+      await expect(
+        registerVisit(ctx(staff, at('09:30')), {
+          patientId: h.patientId,
+          deptCode: 'M',
+          band: 'PRIORITY',
+          triage: { ...triage('ROUTINE'), changedByStaff: true, changeReason },
+        }),
+      ).rejects.toMatchObject({ status: 400, code: 'BAND_CHANGE_REASON_REQUIRED' });
+    }
+    expect(await Visit.countDocuments()).toBe(0);
+    expect(await AuditLog.countDocuments()).toBe(0);
+    expect((await register(h, 'M', 'ROUTINE', at('09:31'))).token).toBe('M-001');
+  });
+
+  it('E12: red flags kept in OPD without an override reason → 400, no visit', async () => {
+    await expect(
+      registerVisit(ctx(staff, at('09:30')), {
+        patientId: h.patientId,
+        deptCode: 'M',
+        band: 'URGENT',
+        triage: { ...triage('URGENT'), redFlags: ['CARDIAC'] },
+        redFlagOverrideReason: '  ',
+      }),
+    ).rejects.toMatchObject({ status: 400, code: 'RED_FLAG_OVERRIDE_REASON_REQUIRED' });
+    expect(await Visit.countDocuments()).toBe(0);
+    expect(await AuditLog.countDocuments()).toBe(0);
+  });
+
+  it('E12: keep in OPD with a reason → WAITING (URGENT) and RED_FLAG_OVERRIDDEN with the reason', async () => {
+    const v = await registerVisit(ctx(staff, at('09:30')), {
+      patientId: h.patientId,
+      deptCode: 'M',
+      band: 'URGENT',
+      triage: { ...triage('URGENT'), redFlags: ['CARDIAC'] },
+      redFlagOverrideReason: 'Sweating from heat, ECG normal at desk',
+    });
+    expect(v).toMatchObject({ status: 'WAITING', band: 'URGENT', token: 'M-001' });
+    const logs = await AuditLog.find({ visitId: v._id }).lean();
+    expect(logs).toHaveLength(1); // no BAND_CHANGED: band = suggestion
+    expect(logs[0]).toMatchObject({
+      action: 'RED_FLAG_OVERRIDDEN',
+      actorRole: 'STAFF',
+      reason: 'Sweating from heat, ECG normal at desk',
+      details: { redFlags: ['CARDIAC'], band: 'URGENT' },
+    });
+  });
+
+  it('E12 + §8.9: override and a lower band → both audit entries, each with its own reason', async () => {
+    const v = await registerVisit(ctx(staff, at('09:30')), {
+      patientId: h.patientId,
+      deptCode: 'M',
+      band: 'PRIORITY',
+      triage: {
+        ...triage('URGENT'),
+        redFlags: ['BITE'],
+        changedByStaff: true,
+        changeReason: 'Clinical judgement: old healed bite',
+      },
+      redFlagOverrideReason: 'Bite was three weeks ago',
+    });
+    const override = await AuditLog.findOne({ visitId: v._id, action: 'RED_FLAG_OVERRIDDEN' }).lean();
+    const change = await AuditLog.findOne({ visitId: v._id, action: 'BAND_CHANGED' }).lean();
+    expect(override).toMatchObject({
+      reason: 'Bite was three weeks ago',
+      details: { redFlags: ['BITE'], band: 'PRIORITY' },
+    });
+    expect(change).toMatchObject({
+      reason: 'Clinical judgement: old healed bite',
+      details: { from: 'URGENT', to: 'PRIORITY' },
+    });
+  });
+
   it('T2: red-flag redirect → COMPLETED / EMERGENCY, no token, audited, in the handoff list', async () => {
     const v = await redirectToEmergency(ctx(staff, at('09:40')), {
       patientId: h.patientId,
@@ -309,6 +383,33 @@ describe('T14 / T15 — review consult', () => {
     expect(called.called?.lane).toBe('REVIEW'); // T14
     return startConsult(ctx(h.m1, at('11:02')), v._id);
   }
+
+  it('§7.7: first-consult times never leak into REVIEW durations (cleared at T12 and T4)', async () => {
+    // NEW consult 09:06 → tests ordered 09:10 (4 min) → check-in 11:00 → review consult 11:02.
+    const v = await reportsReady(at('09:00'));
+    const checkedIn = await checkInReview(ctx(staff, at('11:00')), v._id);
+    expect(checkedIn.consultStartAt).toBeUndefined();
+    expect(checkedIn.consultEndAt).toBeUndefined();
+    expect(await recentConsultDurations('M', 'REVIEW')).toEqual([]);
+
+    await callNext(ctx(h.m1, at('11:01')));
+    const started = await startConsult(ctx(h.m1, at('11:02')), v._id);
+    expect(started.consultStartAt).toEqual(at('11:02'));
+    expect(started.consultEndAt).toBeUndefined();
+    // IN_CONSULT: no negative (11:02 → 09:10) and no NEW-lane 4 min.
+    expect(await recentConsultDurations('M', 'REVIEW')).toEqual([]);
+
+    await completeConsult(ctx(h.m1, at('11:05')), v._id);
+    expect(await recentConsultDurations('M', 'REVIEW')).toEqual([3]);
+  });
+
+  it('§7.7: recentConsultDurations skips IN_CONSULT visits and end-before-start pairs', async () => {
+    const v = await inConsult(at('09:00')); // consultStartAt 09:06
+    await Visit.updateOne({ _id: v._id }, { $set: { consultEndAt: at('09:01') } });
+    expect(await recentConsultDurations('M', 'NEW')).toEqual([]); // IN_CONSULT
+    await Visit.updateOne({ _id: v._id }, { $set: { status: 'COMPLETED', outcome: 'TREATED' } });
+    expect(await recentConsultDurations('M', 'NEW')).toEqual([]); // end < start
+  });
 
   it('T15 complete: TREATED, notes saved on the review record', async () => {
     const v = await reviewInConsult();

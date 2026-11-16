@@ -60,14 +60,24 @@ export async function rosterStatuses(
   return new Map(rows.map((r) => [r.doctorId.toString(), r.status]));
 }
 
-/** §7.7 consult durations (minutes), most recent first: consultStartAt → consultEndAt. */
+/**
+ * §7.7 consult durations (minutes), most recent first: consultStartAt → consultEndAt.
+ * Skips visits still IN_CONSULT and any pair whose end is before its start.
+ */
 export async function recentConsultDurations(
   dept: DeptCode,
   lane: Lane,
   limit: number = CONSULT_HISTORY_SIZE,
 ): Promise<number[]> {
   const rows = await Visit.find(
-    { deptCode: dept, lane, consultStartAt: { $ne: null }, consultEndAt: { $ne: null } },
+    {
+      deptCode: dept,
+      lane,
+      status: { $ne: 'IN_CONSULT' },
+      consultStartAt: { $ne: null },
+      consultEndAt: { $ne: null },
+      $expr: { $gte: ['$consultEndAt', '$consultStartAt'] },
+    },
     { consultStartAt: 1, consultEndAt: 1 },
   )
     .sort({ consultEndAt: -1 })

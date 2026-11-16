@@ -119,10 +119,18 @@ export async function audit(
   });
 }
 
-/** Frees the doctor (BUSY → AVAILABLE) on today's roster; leaves BREAK/OFF_DUTY alone. */
-export async function freeDoctor(doctorId: Id, dept: DeptCode, now: Date): Promise<void> {
+/**
+ * Frees the doctor (BUSY → AVAILABLE) on the roster of `date` (default: today's);
+ * leaves BREAK/OFF_DUTY alone.
+ */
+export async function freeDoctor(
+  doctorId: Id,
+  dept: DeptCode,
+  now: Date,
+  date: string = istDate(now),
+): Promise<void> {
   const r = await Roster.updateOne(
-    { date: istDate(now), doctorId: oid(doctorId), status: 'BUSY' },
+    { date, doctorId: oid(doctorId), status: 'BUSY' },
     { $set: { status: 'AVAILABLE' } },
   );
   if (r.modifiedCount > 0) emitEvent(rosterChanged(dept));

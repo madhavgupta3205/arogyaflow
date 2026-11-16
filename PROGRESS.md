@@ -11,6 +11,8 @@
 
 - **Prompt 3 — triage, no LLM (2026-11-16):** `services/triage` runs the §8.4 pipeline: `keywordCheck` (en/Hinglish/Devanagari), merge, §8.5 red flags (`redFlags.ts`, rules as data), §8.6 band rules (`rules.ts`, as data, plus the age modifier), and §8.8 confidence. The LLM step is an injectable `LlmExtractor`; the default stub returns SKIPPED, and any throw becomes FAILED without blocking. It can add symptoms and red flags but never sets the band. Also `chips.ts` (§8.3, 30 keys with Hindi labels) and the zod `triageInputSchema` (§8.2) for Prompt 4. Seeded visits now go through `runTriage`. 368 tests (184 new): every red flag from chips and from text in all three scripts, every rule row with its band and reason, confidence, the pipeline, the schema and the seed.
 
+- **Day 1 review fixes (2026-11-16):** (1) T12 clears `consultStartAt`/`consultEndAt`, T4 clears `consultEndAt`; `recentConsultDurations` skips IN_CONSULT and end-before-start rows. (2) `closeDay(date)` only touches WAITING/CALLED that arrived before that day's close and MISSED missed before it, and frees doctors on that date's roster. (3) `registerVisit` returns 400 for red flags without `redFlagOverrideReason` or a band change without `changeReason`; it writes RED_FLAG_OVERRIDDEN and BAND_CHANGED with their reasons. (4) The LLM step races Settings `llmTimeoutMs`, and OK data is checked against the §8.7 zod schema (`llmExtractionSchema`); a timeout or invalid data gives FAILED. (5) `refer` creates the referral first and `orderTests` inserts the orders first; if the transition then loses, both are deleted. (6) `races.test.ts` has deterministic E4 tests and the conflict-path tests. 393 tests.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -53,6 +55,7 @@
   - With a red flag: rules are skipped, suggestedBand = URGENT, one reason per flag.
   - Confidence: free text + a chip/keyword hit with the LLM SKIPPED or FAILED → MEDIUM. An OTHER-only chip → LOW.
   - The band thresholds are rule data in `rules.ts`, not Settings (§18 doesn't list them).
+  - Day 1 fixes: the red-flag override reason is a `registerVisit` input kept only in the audit entry (§16 has no Visit field). Out-of-enum LLM `severity`/`language` → null (§8.7 "discarded"); wrong types or missing fields → FAILED. `runTriage` reads `llmTimeoutMs` from Settings only when a real extractor is given (tests pass it in). Reasons are trimmed; a blank reason counts as missing.
   - Seed: seeded bands equal the `runTriage` suggestion, except exactly 3 staff overrides, each with a specific `changeReason` in the spec: Savitri Devi (M, PRIORITY→URGENT), Harjit Singh (O, URGENT→PRIORITY), Sukhwinder Kaur (N, PRIORITY→ROUTINE). The seed throws if a band differs from its suggestion without a `changeReason`.
 
 ## Known issues
@@ -61,11 +64,12 @@
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
 - SwinFusion output background is dark grey rather than pure black (cosmetic).
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
-- `llmRaw` validation against the §8.7 JSON schema comes in Prompt 9; for now the merge just drops unknown symptom/flag keys.
+- The §8.7 output is now zod-validated; Prompt 9 still has to send the same schema as Ollama's `format`.
+- A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
 - Not in this phase: §24 symptom templates (Prompt 13), housekeeping job (§18), fusion demo uploads (Prompt 10).
 - Permission scopes are not yet enforced: "own status only" (roster), "own dept" (stats/audit) and "own link" (public visit) must be enforced in the routes in Prompt 4.
-- Review consults overwrite `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration is lost once it is reviewed (accepted for v0.1).
+- Review check-in (T12) clears `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration drops out of the NEW-lane §7.7 average once it is reviewed (accepted for v0.1).
 - T7 (`expireMissed`), T13 (`expireReviews`) and T16 (`closeDay`) are functions only; nothing schedules them yet (housekeeping phase).
 - The event sink isn't connected to Socket.IO yet (Prompt 4). Routes must also enforce E1 (block only non-COMPLETED same-day visits, so E14 re-registration works).
 - The server now needs local Mongo running (`brew services start mongodb-community`).

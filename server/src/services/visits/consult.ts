@@ -74,6 +74,8 @@ export type TestOrderInput = Pick<TestOrderDoc, 'testKey' | 'category' | 'locati
  * T9 / T15 — Order tests: TESTS_PENDING, TestOrders created, `reviewValidUntil =
  * now + reviewValidityDays` (reset on every order, E18), preferred doctor = this
  * doctor, doctor freed. Catalogue validation and fusion belong to §9/§10.
+ * Orders are inserted first and the transition applied after; if the transition
+ * loses (409), the orders are deleted, so no orphan orders reach the worklists.
  */
 export async function orderTests(
   ctx: TransitionCtx,
@@ -84,16 +86,8 @@ export async function orderTests(
   if (tests.length === 0) throw new HttpError(400, 'VALIDATION_ERROR', 'Order at least one test');
   const s = await getSettings();
   const { doctorId, visit } = await loadOwnInConsult(ctx, visitId);
-  const updated = await applyTransition(visit, byLane(visit.lane, 'T9', 'T15_TESTS'), {
-    set: {
-      consultEndAt: ctx.now,
-      reviewValidUntil: new Date(ctx.now.getTime() + s.reviewValidityDays * DAY_MS),
-      preferredDoctorId: doctorId,
-      ...notesSet(visit.lane, notes),
-    },
-    unset: ['reviewReservedUntil', 'rejoinPosition', 'rejoinedAt'],
-    filter: { doctorId },
-  });
+  const id = byLane(visit.lane, 'T9', 'T15_TESTS');
+  assertTransition(visit, id);
   const orders = await TestOrder.insertMany(
     tests.map((t) => ({
       visitId: visit._id,
@@ -106,6 +100,22 @@ export async function orderTests(
       orderedAt: ctx.now,
     })),
   );
+  let updated: LeanVisit;
+  try {
+    updated = await applyTransition(visit, id, {
+      set: {
+        consultEndAt: ctx.now,
+        reviewValidUntil: new Date(ctx.now.getTime() + s.reviewValidityDays * DAY_MS),
+        preferredDoctorId: doctorId,
+        ...notesSet(visit.lane, notes),
+      },
+      unset: ['reviewReservedUntil', 'rejoinPosition', 'rejoinedAt'],
+      filter: { doctorId },
+    });
+  } catch (err) {
+    await TestOrder.deleteMany({ _id: { $in: orders.map((o) => o._id) } });
+    throw err;
+  }
   await freeDoctor(doctorId, visit.deptCode, ctx.now);
   emitVisitAndQueue(updated);
   emitEvent(testsChanged({ visitId: visit._id.toString(), publicId: visit.publicId, doctorId }));
@@ -124,6 +134,9 @@ export interface ReferInput {
  * in the target dept's NEW lane that keeps the ORIGINAL `arrivalAt`, a copy of the
  * original triage with the chosen band (approved Q10), tag REFERRAL, and a new token.
  * Same dept is refused (E19). `noDoctorOnDuty` drives the staff warning (E20).
+ * The new visit is created first and the original transitioned after; if that
+ * transition loses (409), the new visit is deleted, so a failed refer never leaves
+ * a stray WAITING visit (or a COMPLETED/REFERRED original with no referral).
  */
 export async function refer(
   ctx: TransitionCtx,
@@ -137,11 +150,6 @@ export async function refer(
     throw new HttpError(409, 'SAME_DEPT_REFERRAL', 'Refer to a different department');
   }
   const newId = new Types.ObjectId();
-  const original = await applyTransition(visit, id, {
-    set: { consultEndAt: ctx.now, referredToVisitId: newId },
-    filter: { doctorId },
-  });
-
   const date = istDate(ctx.now);
   const band = input.band ?? visit.band;
   const created = await Visit.create({
@@ -160,6 +168,17 @@ export async function refer(
     referredFromVisitId: visit._id,
   });
   const referral = created.toObject() as LeanVisit;
+
+  let original: LeanVisit;
+  try {
+    original = await applyTransition(visit, id, {
+      set: { consultEndAt: ctx.now, referredToVisitId: newId },
+      filter: { doctorId },
+    });
+  } catch (err) {
+    await Visit.deleteOne({ _id: newId });
+    throw err;
+  }
 
   const targetDoctors = await Doctor.find({ deptCode: input.targetDept }, { _id: 1 }).lean();
   const onDuty = await Roster.exists({

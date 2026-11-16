@@ -45,7 +45,8 @@ export async function markReportsReady(
 
 /**
  * T12 — staff Check in (§7.3): REPORTS_READY → WAITING in the REVIEW lane with a new
- * review token (E18), `arrivalAt = now`, rejoin state reset (rejoinCount 0). Reserved for the preferred doctor for
+ * review token (E18), `arrivalAt = now`, rejoin state reset (rejoinCount 0), consult
+ * times cleared so §7.7 only sees the review consult. Reserved for the preferred doctor for
  * `reviewReservationMinutes` only if they are on today's roster and not OFF_DUTY (E7).
  * TESTS_PENDING → 409 listing pending tests (E16). Past `reviewValidUntil` → T13 is
  * applied and 409 REVIEW_EXPIRED is returned (E15, approved Q14).
@@ -108,6 +109,9 @@ export async function checkInReview(
       'doctorId',
       'roomCode',
       'calledAt',
+      // The first consult's times must not count as a REVIEW consult (§7.7).
+      'consultStartAt',
+      'consultEndAt',
     ],
   });
   await audit(ctx, 'CHECK_IN', visit._id, {

@@ -105,7 +105,7 @@ export interface LlmExtraction {
   duration_days: number | null;
   severity: string | null;
   red_flags: string[];
-  language: string;
+  language: string | null;
   summary_en: string;
 }
 

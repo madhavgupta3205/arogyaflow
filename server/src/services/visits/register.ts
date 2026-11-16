@@ -1,6 +1,7 @@
 import { nanoid } from 'nanoid';
 import { Types } from 'mongoose';
 import { istDate } from '../../lib/date.js';
+import { HttpError } from '../../lib/errors.js';
 import type { Band, DeptCode } from '../../models/enums.js';
 import { Visit, type VisitDoc } from '../../models/Visit.js';
 import { emitEvent, queueChanged } from '../../socket/events.js';
@@ -18,13 +19,41 @@ export interface RegisterInput {
   band: Band;
   triage: TriageInput;
   tags?: VisitDoc['tags'];
+  /**
+   * §8.9 / E12 "Not an emergency — keep in OPD": mandatory when the triage raised
+   * red flags. Kept in the RED_FLAG_OVERRIDDEN audit entry (not a Visit field).
+   */
+  redFlagOverrideReason?: string;
 }
 
 /**
  * T1: staff confirm the triage band → WAITING in the NEW lane with a token,
- * `arrivalAt = now`. Writes BAND_CHANGED if staff changed the suggested band.
+ * `arrivalAt = now`.
+ * §8.9 / E12: with red flags, keeping the patient in OPD needs `redFlagOverrideReason`
+ * (400 otherwise) and writes RED_FLAG_OVERRIDDEN. A band different from the suggested
+ * one needs `triage.changeReason` (400 otherwise) and writes BAND_CHANGED with it.
+ * Both checks run before a token is used up.
  */
 export async function registerVisit(ctx: TransitionCtx, input: RegisterInput): Promise<LeanVisit> {
+  const overrideReason = input.redFlagOverrideReason?.trim();
+  const changeReason = input.triage.changeReason?.trim();
+  const redFlags = input.triage.redFlags;
+  const bandChanged = input.band !== input.triage.suggestedBand;
+  if (redFlags.length > 0 && !overrideReason) {
+    throw new HttpError(
+      400,
+      'RED_FLAG_OVERRIDE_REASON_REQUIRED',
+      'Red flags raised: give a reason to keep the patient in OPD',
+    );
+  }
+  if (bandChanged && !changeReason) {
+    throw new HttpError(
+      400,
+      'BAND_CHANGE_REASON_REQUIRED',
+      'Changing the suggested band needs a reason',
+    );
+  }
+
   const date = istDate(ctx.now);
   const t = TRANSITIONS.T1;
   const visit = await Visit.create({
@@ -40,13 +69,22 @@ export async function registerVisit(ctx: TransitionCtx, input: RegisterInput): P
     triage: input.triage,
     arrivalAt: ctx.now,
   });
-  if (input.band !== input.triage.suggestedBand) {
+  if (redFlags.length > 0) {
+    await audit(
+      ctx,
+      'RED_FLAG_OVERRIDDEN',
+      visit._id,
+      { redFlags, band: input.band },
+      overrideReason,
+    );
+  }
+  if (bandChanged) {
     await audit(
       ctx,
       'BAND_CHANGED',
       visit._id,
       { from: input.triage.suggestedBand, to: input.band },
-      input.triage.changeReason ?? undefined,
+      changeReason,
     );
   }
   emitEvent(queueChanged(input.deptCode));
