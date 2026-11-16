@@ -53,15 +53,14 @@
   - With a red flag: rules are skipped, suggestedBand = URGENT, one reason per flag.
   - Confidence: free text + a chip/keyword hit with the LLM SKIPPED or FAILED → MEDIUM. An OTHER-only chip → LOW.
   - The band thresholds are rule data in `rules.ts`, not Settings (§18 doesn't list them).
-  - Seed: the seeded band is the staff-confirmed final band. Where the pipeline suggests a different band, the visit gets `changedByStaff: true` and `changeReason: 'Clinical judgement'` (24 of 41 visits).
+  - Seed: seeded bands equal the `runTriage` suggestion, except exactly 3 staff overrides, each with a specific `changeReason` in the spec: Savitri Devi (M, PRIORITY→URGENT), Harjit Singh (O, URGENT→PRIORITY), Sukhwinder Kaur (N, PRIORITY→ROUTINE). The seed throws if a band differs from its suggestion without a `changeReason`.
 
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
 - SwinFusion output background is dark grey rather than pure black (cosmetic).
-- Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either (Gurpreet's "ek baar behosh ho gaye the" raises UNCONSCIOUS).
-- 24/41 seeded visits are marked `changedByStaff` because the seed's hand-picked bands are lower than the rules suggest (mostly ROUTINE vs PRIORITY). This may inflate override stats (§20). The fix is to align the seed bands with the suggestions, if wanted.
+- Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
 - `llmRaw` validation against the §8.7 JSON schema comes in Prompt 9; for now the merge just drops unknown symptom/flag keys.
 - Room `mapX/mapY` are placeholder grid values.
 - Not in this phase: §24 symptom templates (Prompt 13), housekeeping job (§18), fusion demo uploads (Prompt 10).

@@ -217,13 +217,18 @@ function seedPatient(ctx: Ctx, spec: PatientSpec): Record<string, unknown> {
     const doctor = pickDoctor(ctx, v.dept, v.doctor);
     const suggestion = ctx.triages.get(v);
     if (!suggestion) throw new Error(`No triage computed for ${spec.name}`);
-    // The seeded band is the staff-confirmed final band (§8.9); a differing suggestion
-    // counts as a staff change.
+    // The seeded band is the staff-confirmed final band (§8.9). It must match the
+    // suggestion unless the spec records a staff override with its reason.
     const changedByStaff = suggestion.suggestedBand !== v.band;
+    if (changedByStaff !== !!v.changeReason)
+      throw new Error(
+        `${spec.name} (${v.daysAgo}d): band ${v.band} vs suggested ${suggestion.suggestedBand}` +
+          (changedByStaff ? ' needs a changeReason' : ' has a changeReason but no change'),
+      );
     const triage = {
       ...suggestion,
       changedByStaff,
-      ...(changedByStaff ? { changeReason: 'Clinical judgement' } : {}),
+      ...(v.changeReason ? { changeReason: v.changeReason } : {}),
     };
     const source = buildVisit(ctx, {
       patientId,

@@ -24,7 +24,10 @@ export interface VisitSpec {
   daysAgo: number;
   time: string; // IST 'HH:MM' arrival
   doctor?: string; // doctor name; otherwise picked from dept
+  /** Final (staff-confirmed) band. Must equal the triage suggestion unless changeReason is set. */
   band: Band;
+  /** Staff override reason (§8.9); set only on visits whose band differs from the suggestion. */
+  changeReason?: string;
   chips: ChipKey[];
   freeText?: string;
   duration: Duration;
@@ -36,7 +39,15 @@ export interface VisitSpec {
   /** Referral (T-referral, §7.6): new visit in target dept, same day, keeps arrivalAt. */
   referTo?: Omit<
     VisitSpec,
-    'daysAgo' | 'time' | 'band' | 'chips' | 'freeText' | 'duration' | 'severity' | 'referTo'
+    | 'daysAgo'
+    | 'time'
+    | 'band'
+    | 'changeReason'
+    | 'chips'
+    | 'freeText'
+    | 'duration'
+    | 'severity'
+    | 'referTo'
   > & {
     band?: Band;
   };

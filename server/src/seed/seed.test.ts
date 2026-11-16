@@ -192,4 +192,21 @@ describe('seedDatabase', () => {
       });
     }
   });
+
+  it('exactly 3 staff overrides, one per dept, each with a specific reason', async () => {
+    const changed = await Visit.find({ 'triage.changedByStaff': true }).lean();
+    expect(changed).toHaveLength(3);
+    expect(new Set(changed.map((v) => v.deptCode))).toEqual(new Set(['M', 'O', 'N']));
+    for (const v of changed) {
+      expect(v.band).not.toBe(v.triage.suggestedBand);
+      expect(v.triage.changeReason).toMatch(/^(Observed|Patient clarified)/);
+    }
+    expect(await Visit.countDocuments({ 'triage.changeReason': { $exists: true } })).toBe(3);
+  });
+
+  it('Gurpreet’s earlier-episode text raises no red flag', async () => {
+    const v = await Visit.findOne({ 'triage.freeText': /daura jaisa/ }).lean();
+    expect(v!.triage.redFlags).toEqual([]);
+    expect(v!.band).toBe(v!.triage.suggestedBand);
+  });
 });
