@@ -45,7 +45,7 @@ export async function markReportsReady(
 
 /**
  * T12 — staff Check in (§7.3): REPORTS_READY → WAITING in the REVIEW lane with a new
- * review token (E18), `arrivalAt = now`. Reserved for the preferred doctor for
+ * review token (E18), `arrivalAt = now`, rejoin state reset (rejoinCount 0). Reserved for the preferred doctor for
  * `reviewReservationMinutes` only if they are on today's roster and not OFF_DUTY (E7).
  * TESTS_PENDING → 409 listing pending tests (E16). Past `reviewValidUntil` → T13 is
  * applied and 409 REVIEW_EXPIRED is returned (E15, approved Q14).
@@ -90,6 +90,9 @@ export async function checkInReview(
       lane: 'REVIEW',
       reviewToken: await nextToken(date, visit.deptCode, 'REVIEW'),
       arrivalAt: ctx.now,
+      // Each waiting episode gets its own rejoin (§7.4 maxRejoins), so a NEW-lane
+      // rejoin doesn't use up the review's one.
+      rejoinCount: 0,
       ...(reserve
         ? {
             reviewReservedUntil: new Date(

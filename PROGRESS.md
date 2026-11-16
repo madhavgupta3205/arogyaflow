@@ -34,7 +34,7 @@
   - Check-in after validity applies T13 and returns 409. T11 fires once no order is `ORDERED` (cancelled counts as done).
 - Reservations are checked at query time (preferred doctor OFF_DUTY or not rostered → open), so going off duty needs no write.
 - Transition functions take `ctx = { now, actor }`. Doctor actions on a called patient are limited to the doctor who called them.
-- `rejoinCount` is per visit (§7.4 "per visit"). It is not reset at review check-in, so a NEW-lane rejoin counts against the review consult too.
+- `rejoinCount`, `rejoinPosition` and `rejoinedAt` are reset at review check-in (T12), so each waiting episode (NEW lane, then each review) gets its own one rejoin.
 - Hindi names (please review): M सामान्य चिकित्सा · O अस्थि रोग · N न्यूरोलॉजी · G-REG पंजीकरण काउंटर · G-WAIT प्रतीक्षा कक्ष · E-1 आपातकालीन विभाग · 101/102/103/201/202/301 कमरा NNN (matches §14.2 voice text) · L-1 नमूना संग्रह प्रयोगशाला · R-1 रेडियोलॉजी – एक्स-रे · R-2 रेडियोलॉजी – सीटी/एमआरआई · R-3 रेडियोलॉजी – पीईटी
 
 ## Known issues

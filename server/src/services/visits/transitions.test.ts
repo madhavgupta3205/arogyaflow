@@ -155,6 +155,41 @@ describe('T5 / T6 / T7 — missed and rejoin (§7.4)', () => {
     await expect(rejoin(ctx(staff, at('10:15')), v._id)).rejects.toMatchObject({ status: 409 });
   });
 
+  it('each waiting episode gets its own rejoin: NEW-lane miss + rejoin, then one review miss can still rejoin', async () => {
+    const v = await register(h, 'M', 'ROUTINE', at('09:00'));
+    await callNext(ctx(h.m1, at('09:01')));
+    await markNotHere(ctx(h.m1, at('09:04')), v._id);
+    await rejoin(ctx(staff, at('09:10')), v._id); // NEW-lane rejoin used
+    await callNext(ctx(h.m1, at('09:11')));
+    await startConsult(ctx(h.m1, at('09:12')), v._id);
+    await orderTests(ctx(h.m1, at('09:15')), v._id, [SUGAR]);
+    await TestOrder.updateMany({ visitId: v._id }, { $set: { status: 'COMPLETED' } });
+    await markReportsReady(v._id);
+
+    const checkedIn = await checkInReview(ctx(staff, at('11:00')), v._id);
+    expect(checkedIn).toMatchObject({ lane: 'REVIEW', rejoinCount: 0 });
+    expect(checkedIn.rejoinPosition).toBeUndefined();
+    expect(checkedIn.rejoinedAt).toBeUndefined();
+
+    expect((await callNext(ctx(h.m1, at('11:01')))).called?.lane).toBe('REVIEW');
+    const missed = await markNotHere(ctx(h.m1, at('11:04')), v._id);
+    expect(missed.status).toBe('MISSED'); // not NO_SHOW: first miss of this episode
+    const back = await rejoin(ctx(staff, at('11:10')), v._id);
+    expect(back).toMatchObject({
+      status: 'WAITING',
+      lane: 'REVIEW',
+      rejoinCount: 1,
+      rejoinPosition: 2,
+    });
+
+    // The episode's limit still applies: a second review miss is NO_SHOW.
+    await callNext(ctx(h.m1, at('11:11')));
+    expect(await markNotHere(ctx(h.m1, at('11:14')), v._id)).toMatchObject({
+      status: 'COMPLETED',
+      outcome: 'NO_SHOW',
+    });
+  });
+
   it('E14: back after the window → rejoin refused; T7 expiry → NO_SHOW; re-register gets a new token', async () => {
     const v = await register(h, 'M', 'ROUTINE', at('10:00'));
     await callNext(ctx(h.m1, at('10:01')));
