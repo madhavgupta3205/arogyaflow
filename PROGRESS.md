@@ -10,7 +10,7 @@
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
 - Vitest only in server for now (PRD §23.1 also lists client; add when there's client logic).
 - No Mongo connection or `seed` script yet — come with models (§16) and seed (§24).
-- Fusion model = SwinFusion (PET-MRI weights); Python 3.11 venv at `fusion-service/.venv`. Only the network file is vendored; weights downloaded by script (gitignored).
+- **Fusion model confirmed (2026-11-16): SwinFusion** with its pretrained PET-MRI weights (resolves PRD §10.2 "TBD after spike"). Python 3.11 venv at `fusion-service/.venv`. Only the network file is vendored; weights (55 MB) are gitignored and fetched with `fusion-service/download_weights.sh`.
 - Fusion data = AANLIB pairs via github.com/xianming-gu/Havard-Medical-Image-Fusion-Datasets (the Harvard site has no bulk download).
 
 ## Known issues

@@ -32,6 +32,6 @@
 ## Re-run
 ```
 python3.11 -m venv fusion-service/.venv && fusion-service/.venv/bin/pip install -r fusion-service/requirements.txt
-fusion-service/scripts/download_weights.sh && fusion-service/scripts/download_dataset.sh
+fusion-service/download_weights.sh && fusion-service/scripts/download_dataset.sh
 fusion-service/.venv/bin/python fusion-service/spike/fuse_one.py datasets/fusion/MRI/25015.png datasets/fusion/PET/25015.png fusion-service/spike/outputs
 ```

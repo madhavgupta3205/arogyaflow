@@ -2,7 +2,7 @@
 # Downloads SwinFusion's network code and its pretrained MRI-PET weights.
 # Source: https://github.com/Linfeng-Tang/SwinFusion (no licence file; academic use with citation).
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 SHA=ab8c9ee46a4111527b9b55b6d0e77715f2593ada
 RAW="https://raw.githubusercontent.com/Linfeng-Tang/SwinFusion/$SHA"
 mkdir -p vendor/swinfusion weights

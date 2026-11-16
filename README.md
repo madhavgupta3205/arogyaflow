@@ -37,6 +37,7 @@ uploads/         runtime uploads (gitignored)
    brew install python@3.11
    python3.11 --version
    ```
+   **Fusion model weights** (55 MB, not in git): run `fusion-service/download_weights.sh` once on a fresh machine to fetch the SwinFusion MRI–PET weights into `fusion-service/weights/`.
 6. **Install JS dependencies and env file:**
    ```bash
    cd ~/Desktop/arogyaflow
