@@ -17,6 +17,7 @@ export const ROLES = ['STAFF', 'DOCTOR', 'TECHNICIAN'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const DOCTOR_STATUSES = ['AVAILABLE', 'BUSY', 'BREAK', 'OFF_DUTY'] as const;
+export type DoctorStatus = (typeof DOCTOR_STATUSES)[number];
 export const GENDERS = ['M', 'F', 'O'] as const;
 
 export const LANES = ['NEW', 'REVIEW'] as const;
@@ -31,6 +32,7 @@ export const VISIT_STATUSES = [
   'REPORTS_READY',
   'COMPLETED',
 ] as const;
+export type VisitStatus = (typeof VISIT_STATUSES)[number];
 export const VISIT_OUTCOMES = [
   'TREATED',
   'REFERRED',
@@ -39,6 +41,7 @@ export const VISIT_OUTCOMES = [
   'EXPIRED',
   'NOT_SEEN_DAY_END',
 ] as const;
+export type VisitOutcome = (typeof VISIT_OUTCOMES)[number];
 export const BANDS = ['URGENT', 'PRIORITY', 'ROUTINE'] as const;
 export type Band = (typeof BANDS)[number];
 export const VISIT_TAGS = ['FOLLOW_UP', 'REFERRAL', 'REJOINED', 'NURSE_CHECK'] as const;
@@ -60,6 +63,8 @@ export const AUDIT_ACTIONS = [
   'ROSTER_CHANGED',
   'TEST_CANCELLED',
   'CHECK_IN',
+  // §7.5 "write audit entry" for Call next (approved addition, Prompt 2)
+  'CALL_NEXT',
   // §8A.12
   'SUMMARY_GENERATED',
   'SUMMARY_COPIED_TO_NOTES',

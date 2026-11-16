@@ -1,0 +1,135 @@
+import { Types } from 'mongoose';
+import { istDate } from '../../lib/date.js';
+import { HttpError } from '../../lib/errors.js';
+import { AuditLog } from '../../models/AuditLog.js';
+import { Counter, counterId } from '../../models/Counter.js';
+import type { AUDIT_ACTIONS, DeptCode, Lane, Role } from '../../models/enums.js';
+import { Roster } from '../../models/Roster.js';
+import { Visit } from '../../models/Visit.js';
+import { formatToken } from '../../seed/tokens.js';
+import { emitEvent, queueChanged, rosterChanged, visitChanged } from '../../socket/events.js';
+import type { LeanVisit } from '../queue/queries.js';
+import { assertTransition, fromFilter, toSet, type TransitionId } from './stateMachine.js';
+
+type Id = Types.ObjectId | string;
+
+export interface Actor {
+  userId: Id;
+  role: Role;
+  /** Set for DOCTOR actors (User.doctorId). */
+  doctorId?: Id;
+}
+
+/** Every user-triggered transition gets the clock and the actor; system ones only the clock. */
+export interface TransitionCtx {
+  now: Date;
+  actor: Actor;
+}
+export interface SystemCtx {
+  now: Date;
+}
+
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export function oid(id: Id): Types.ObjectId {
+  return typeof id === 'string' ? new Types.ObjectId(id) : id;
+}
+
+export function requireDoctor(ctx: TransitionCtx): Types.ObjectId {
+  if (ctx.actor.role !== 'DOCTOR' || !ctx.actor.doctorId) {
+    throw new HttpError(403, 'FORBIDDEN', 'Only a doctor can do this');
+  }
+  return oid(ctx.actor.doctorId);
+}
+
+export async function loadVisit(id: Id): Promise<LeanVisit> {
+  const v = await Visit.findById(id).lean<LeanVisit>();
+  if (!v) throw new HttpError(404, 'NOT_FOUND', 'Visit not found');
+  return v;
+}
+
+/** Doctor actions on a called/in-consult visit: only the doctor who called it. */
+export function assertOwnPatient(visit: LeanVisit, doctorId: Types.ObjectId): void {
+  if (!visit.doctorId || !visit.doctorId.equals(doctorId)) {
+    throw new HttpError(403, 'NOT_YOUR_PATIENT', 'This patient was called by another doctor');
+  }
+}
+
+/**
+ * Applies a §6.3 transition atomically: the from-state is part of the filter, so a
+ * concurrent transition on the same visit makes this one fail with 409 instead of
+ * silently overwriting. Callers run assertTransition first for a clear message.
+ */
+export async function applyTransition(
+  visit: LeanVisit,
+  id: TransitionId,
+  update: {
+    set?: Record<string, unknown>;
+    unset?: string[];
+    inc?: Record<string, number>;
+    addToSet?: Record<string, unknown>;
+    filter?: Record<string, unknown>;
+  } = {},
+): Promise<LeanVisit> {
+  assertTransition(visit, id);
+  const doc = await Visit.findOneAndUpdate(
+    { _id: visit._id, ...fromFilter(id), ...update.filter },
+    {
+      $set: { ...toSet(id), ...update.set },
+      ...(update.unset?.length
+        ? { $unset: Object.fromEntries(update.unset.map((k) => [k, 1])) }
+        : {}),
+      ...(update.inc ? { $inc: update.inc } : {}),
+      ...(update.addToSet ? { $addToSet: update.addToSet } : {}),
+    },
+    { returnDocument: 'after' },
+  ).lean<LeanVisit>();
+  if (!doc) {
+    throw new HttpError(409, 'CONFLICT', `Visit changed concurrently; ${id} not applied`);
+  }
+  return doc;
+}
+
+/** §12.1 token from the atomic per-(date, dept, lane) counter. */
+export async function nextToken(date: string, dept: DeptCode, lane: Lane): Promise<string> {
+  const c = await Counter.findOneAndUpdate(
+    { _id: counterId(date, dept, lane) },
+    { $inc: { seq: 1 } },
+    { upsert: true, returnDocument: 'after' },
+  ).lean();
+  if (!c) throw new Error('Counter upsert returned no document');
+  return formatToken(dept, lane, c.seq);
+}
+
+export async function audit(
+  ctx: TransitionCtx,
+  action: AuditAction,
+  visitId: Id | undefined,
+  details: Record<string, unknown> = {},
+  reason?: string,
+): Promise<void> {
+  await AuditLog.create({
+    at: ctx.now,
+    actorUserId: oid(ctx.actor.userId),
+    actorRole: ctx.actor.role,
+    action,
+    ...(visitId ? { visitId: oid(visitId) } : {}),
+    details,
+    ...(reason ? { reason } : {}),
+  });
+}
+
+/** Frees the doctor (BUSY → AVAILABLE) on today's roster; leaves BREAK/OFF_DUTY alone. */
+export async function freeDoctor(doctorId: Id, dept: DeptCode, now: Date): Promise<void> {
+  const r = await Roster.updateOne(
+    { date: istDate(now), doctorId: oid(doctorId), status: 'BUSY' },
+    { $set: { status: 'AVAILABLE' } },
+  );
+  if (r.modifiedCount > 0) emitEvent(rosterChanged(dept));
+}
+
+/** The usual §15 pair after a visit changes: refetch the visit and the dept's queues. */
+export function emitVisitAndQueue(visit: LeanVisit): void {
+  emitEvent(visitChanged(visit));
+  emitEvent(queueChanged(visit.deptCode));
+}

@@ -1,0 +1,182 @@
+import { nanoid } from 'nanoid';
+import { Types } from 'mongoose';
+import { istDate } from '../../lib/date.js';
+import { HttpError } from '../../lib/errors.js';
+import { Doctor } from '../../models/Doctor.js';
+import type { Band, DeptCode } from '../../models/enums.js';
+import { Roster } from '../../models/Roster.js';
+import { getSettings } from '../../models/Settings.js';
+import { TestOrder, type TestOrderDoc } from '../../models/TestOrder.js';
+import { Visit } from '../../models/Visit.js';
+import { emitEvent, queueChanged, testsChanged, visitChanged } from '../../socket/events.js';
+import type { LeanVisit } from '../queue/queries.js';
+import {
+  applyTransition,
+  assertOwnPatient,
+  audit,
+  emitVisitAndQueue,
+  freeDoctor,
+  loadVisit,
+  nextToken,
+  oid,
+  requireDoctor,
+  type TransitionCtx,
+} from './common.js';
+import { assertTransition, byLane } from './stateMachine.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export interface ConsultNotes {
+  chiefComplaint?: string;
+  notes?: string;
+  advice?: string;
+}
+
+/** Notes go to `consult` for a first consult and to `review` for a review consult (§16). */
+function notesSet(lane: 'NEW' | 'REVIEW', notes?: ConsultNotes): Record<string, unknown> {
+  if (!notes) return {};
+  const key = lane === 'REVIEW' ? 'review' : 'consult';
+  return Object.fromEntries(
+    Object.entries(notes)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [`${key}.${k}`, v]),
+  );
+}
+
+async function loadOwnInConsult(ctx: TransitionCtx, visitId: Types.ObjectId | string) {
+  const doctorId = requireDoctor(ctx);
+  const visit = await loadVisit(visitId);
+  if (visit.status === 'IN_CONSULT') assertOwnPatient(visit, doctorId);
+  return { doctorId, visit };
+}
+
+/** T8 / T15 — Complete: COMPLETED / TREATED, consult end recorded, doctor freed. */
+export async function completeConsult(
+  ctx: TransitionCtx,
+  visitId: Types.ObjectId | string,
+  notes?: ConsultNotes,
+): Promise<LeanVisit> {
+  const { doctorId, visit } = await loadOwnInConsult(ctx, visitId);
+  const updated = await applyTransition(visit, byLane(visit.lane, 'T8', 'T15_COMPLETE'), {
+    set: { consultEndAt: ctx.now, ...notesSet(visit.lane, notes) },
+    filter: { doctorId },
+  });
+  await freeDoctor(doctorId, visit.deptCode, ctx.now);
+  emitVisitAndQueue(updated);
+  return updated;
+}
+
+export type TestOrderInput = Pick<TestOrderDoc, 'testKey' | 'category' | 'locationCode'> & {
+  note?: string;
+};
+
+/**
+ * T9 / T15 — Order tests: TESTS_PENDING, TestOrders created, `reviewValidUntil =
+ * now + reviewValidityDays` (reset on every order, E18), preferred doctor = this
+ * doctor, doctor freed. Catalogue validation and fusion belong to §9/§10.
+ */
+export async function orderTests(
+  ctx: TransitionCtx,
+  visitId: Types.ObjectId | string,
+  tests: TestOrderInput[],
+  notes?: ConsultNotes,
+): Promise<{ visit: LeanVisit; orders: TestOrderDoc[] }> {
+  if (tests.length === 0) throw new HttpError(400, 'VALIDATION_ERROR', 'Order at least one test');
+  const s = await getSettings();
+  const { doctorId, visit } = await loadOwnInConsult(ctx, visitId);
+  const updated = await applyTransition(visit, byLane(visit.lane, 'T9', 'T15_TESTS'), {
+    set: {
+      consultEndAt: ctx.now,
+      reviewValidUntil: new Date(ctx.now.getTime() + s.reviewValidityDays * DAY_MS),
+      preferredDoctorId: doctorId,
+      ...notesSet(visit.lane, notes),
+    },
+    unset: ['reviewReservedUntil', 'rejoinPosition', 'rejoinedAt'],
+    filter: { doctorId },
+  });
+  const orders = await TestOrder.insertMany(
+    tests.map((t) => ({
+      visitId: visit._id,
+      testKey: t.testKey,
+      category: t.category,
+      locationCode: t.locationCode,
+      ...(t.note ? { note: t.note } : {}),
+      status: 'ORDERED',
+      orderedBy: oid(ctx.actor.userId),
+      orderedAt: ctx.now,
+    })),
+  );
+  await freeDoctor(doctorId, visit.deptCode, ctx.now);
+  emitVisitAndQueue(updated);
+  emitEvent(testsChanged({ visitId: visit._id.toString(), publicId: visit.publicId, doctorId }));
+  return { visit: updated, orders: orders.map((o) => o.toObject() as TestOrderDoc) };
+}
+
+export interface ReferInput {
+  targetDept: DeptCode;
+  note?: string;
+  /** Doctor-selected band for the new visit; defaults to the original band (§7.6). */
+  band?: Band;
+}
+
+/**
+ * T10 / T15 — Refer (§7.6): current visit → COMPLETED / REFERRED; new WAITING visit
+ * in the target dept's NEW lane that keeps the ORIGINAL `arrivalAt`, a copy of the
+ * original triage with the chosen band (approved Q10), tag REFERRAL, and a new token.
+ * Same dept is refused (E19). `noDoctorOnDuty` drives the staff warning (E20).
+ */
+export async function refer(
+  ctx: TransitionCtx,
+  visitId: Types.ObjectId | string,
+  input: ReferInput,
+): Promise<{ original: LeanVisit; referral: LeanVisit; noDoctorOnDuty: boolean }> {
+  const { doctorId, visit } = await loadOwnInConsult(ctx, visitId);
+  const id = byLane(visit.lane, 'T10', 'T15_REFER');
+  assertTransition(visit, id);
+  if (input.targetDept === visit.deptCode) {
+    throw new HttpError(409, 'SAME_DEPT_REFERRAL', 'Refer to a different department');
+  }
+  const newId = new Types.ObjectId();
+  const original = await applyTransition(visit, id, {
+    set: { consultEndAt: ctx.now, referredToVisitId: newId },
+    filter: { doctorId },
+  });
+
+  const date = istDate(ctx.now);
+  const band = input.band ?? visit.band;
+  const created = await Visit.create({
+    _id: newId,
+    publicId: nanoid(10),
+    patientId: visit.patientId,
+    deptCode: input.targetDept,
+    lane: 'NEW',
+    status: 'WAITING',
+    token: await nextToken(date, input.targetDept, 'NEW'),
+    date,
+    band,
+    tags: ['REFERRAL'],
+    triage: visit.triage,
+    arrivalAt: visit.arrivalAt, // §7.6: keeps waiting credit
+    referredFromVisitId: visit._id,
+  });
+  const referral = created.toObject() as LeanVisit;
+
+  const targetDoctors = await Doctor.find({ deptCode: input.targetDept }, { _id: 1 }).lean();
+  const onDuty = await Roster.exists({
+    date,
+    doctorId: { $in: targetDoctors.map((d) => d._id) },
+    status: { $ne: 'OFF_DUTY' },
+  });
+
+  await audit(ctx, 'REFERRAL', visit._id, {
+    targetDept: input.targetDept,
+    newVisitId: newId.toString(),
+    band,
+    ...(input.note ? { note: input.note } : {}),
+  });
+  await freeDoctor(doctorId, visit.deptCode, ctx.now);
+  emitVisitAndQueue(original);
+  emitEvent(visitChanged(referral));
+  emitEvent(queueChanged(input.targetDept));
+  return { original, referral, noDoctorOnDuty: !onDuty };
+}

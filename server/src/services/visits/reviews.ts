@@ -1,0 +1,133 @@
+import type { Types } from 'mongoose';
+import { istDate } from '../../lib/date.js';
+import { HttpError } from '../../lib/errors.js';
+import { Roster } from '../../models/Roster.js';
+import { getSettings } from '../../models/Settings.js';
+import { TestOrder } from '../../models/TestOrder.js';
+import { Visit } from '../../models/Visit.js';
+import { emitEvent, testsChanged } from '../../socket/events.js';
+import { MS_PER_MINUTE } from '../queue/types.js';
+import type { LeanVisit } from '../queue/queries.js';
+import {
+  applyTransition,
+  audit,
+  emitVisitAndQueue,
+  loadVisit,
+  nextToken,
+  type SystemCtx,
+  type TransitionCtx,
+} from './common.js';
+import { assertTransition } from './stateMachine.js';
+
+/**
+ * T11 (system, after a technician upload or cancel): TESTS_PENDING → REPORTS_READY
+ * once no test order is still ORDERED (approved Q15: cancelled orders count as done, E17).
+ * Returns the visit, or null if tests are still pending / the visit is not TESTS_PENDING.
+ */
+export async function markReportsReady(
+  visitId: Types.ObjectId | string,
+): Promise<LeanVisit | null> {
+  const visit = await loadVisit(visitId);
+  if (visit.status !== 'TESTS_PENDING') return null;
+  if (await TestOrder.exists({ visitId: visit._id, status: 'ORDERED' })) return null;
+  const updated = await applyTransition(visit, 'T11').catch(() => null);
+  if (!updated) return null;
+  emitVisitAndQueue(updated);
+  emitEvent(
+    testsChanged({
+      visitId: updated._id.toString(),
+      publicId: updated.publicId,
+      doctorId: updated.preferredDoctorId,
+    }),
+  );
+  return updated;
+}
+
+/**
+ * T12 — staff Check in (§7.3): REPORTS_READY → WAITING in the REVIEW lane with a new
+ * review token (E18), `arrivalAt = now`. Reserved for the preferred doctor for
+ * `reviewReservationMinutes` only if they are on today's roster and not OFF_DUTY (E7).
+ * TESTS_PENDING → 409 listing pending tests (E16). Past `reviewValidUntil` → T13 is
+ * applied and 409 REVIEW_EXPIRED is returned (E15, approved Q14).
+ */
+export async function checkInReview(
+  ctx: TransitionCtx,
+  visitId: Types.ObjectId | string,
+): Promise<LeanVisit> {
+  const s = await getSettings();
+  const visit = await loadVisit(visitId);
+
+  if (visit.status === 'TESTS_PENDING') {
+    const pending = await TestOrder.find(
+      { visitId: visit._id, status: 'ORDERED' },
+      { testKey: 1 },
+    ).lean();
+    throw new HttpError(
+      409,
+      'TESTS_PENDING',
+      `Tests still pending: ${pending.map((p) => p.testKey).join(', ')}`,
+    );
+  }
+  if (
+    visit.status === 'REPORTS_READY' &&
+    visit.reviewValidUntil &&
+    visit.reviewValidUntil.getTime() < ctx.now.getTime()
+  ) {
+    const expired = await applyTransition(visit, 'T13');
+    emitVisitAndQueue(expired);
+    throw new HttpError(409, 'REVIEW_EXPIRED', 'Review validity has passed; register as follow-up');
+  }
+
+  const date = istDate(ctx.now);
+  const preferred = visit.preferredDoctorId
+    ? await Roster.findOne({ date, doctorId: visit.preferredDoctorId }, { status: 1 }).lean()
+    : null;
+  const reserve = !!preferred && preferred.status !== 'OFF_DUTY';
+
+  assertTransition(visit, 'T12'); // before a review token is used up
+  const updated = await applyTransition(visit, 'T12', {
+    set: {
+      lane: 'REVIEW',
+      reviewToken: await nextToken(date, visit.deptCode, 'REVIEW'),
+      arrivalAt: ctx.now,
+      ...(reserve
+        ? {
+            reviewReservedUntil: new Date(
+              ctx.now.getTime() + s.reviewReservationMinutes * MS_PER_MINUTE,
+            ),
+          }
+        : {}),
+    },
+    unset: [
+      ...(reserve ? [] : ['reviewReservedUntil']),
+      'rejoinPosition',
+      'rejoinedAt',
+      'doctorId',
+      'roomCode',
+      'calledAt',
+    ],
+  });
+  await audit(ctx, 'CHECK_IN', visit._id, {
+    reviewToken: updated.reviewToken,
+    reservedFor: reserve ? visit.preferredDoctorId?.toString() : null,
+  });
+  emitVisitAndQueue(updated);
+  return updated;
+}
+
+/** T13 (system) — TESTS_PENDING / REPORTS_READY past `reviewValidUntil` → COMPLETED / EXPIRED. */
+export async function expireReviews(ctx: SystemCtx): Promise<number> {
+  const due = await Visit.find({
+    status: { $in: ['TESTS_PENDING', 'REPORTS_READY'] },
+    reviewValidUntil: { $lt: ctx.now },
+  }).lean<LeanVisit[]>();
+  let n = 0;
+  for (const v of due) {
+    const updated = await applyTransition(v, 'T13').catch(() => null);
+    if (updated) {
+      n++;
+      emitVisitAndQueue(updated);
+    }
+  }
+  return n;
+}

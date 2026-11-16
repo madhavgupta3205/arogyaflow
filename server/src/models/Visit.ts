@@ -76,7 +76,10 @@ const visitSchema = new Schema(
 
     missedAt: Date,
     rejoinCount: { type: Number, required: true, default: 0 },
+    /** Patients still to be called before this rejoined visit (§7.4); decremented on each claim. */
     rejoinPosition: Number,
+    /** Orders several rejoined visits (approved §16 addition, Prompt 2). */
+    rejoinedAt: Date,
 
     preferredDoctorId: { type: Schema.Types.ObjectId, ref: 'Doctor' },
     reviewReservedUntil: Date,
