@@ -28,7 +28,7 @@
 - Seeded past visits use placeholder triage (`confidence: 'MEDIUM'`, empty reasons, `llmStatus: 'SKIPPED'`); the real values come from the triage pipeline (Prompt 3).
 - Room `mapX/mapY` are placeholder grid values.
 - Not in this phase: §24 symptom templates (Prompt 13), housekeeping job (§18), fusion demo uploads (Prompt 10).
-- `server/.env.example` has `FUSION_URL=…:8000` but §18 `fusionServiceUrl` defaults to `:8001` (pre-existing); reconcile in Prompt 10.
+- Permission scopes are not yet enforced: "own status only" (roster), "own dept" (stats/audit) and "own link" (public visit) must be enforced in the routes in Prompt 4.
 - The server now needs local Mongo running (`brew services start mongodb-community`).
 
 ## Next step
