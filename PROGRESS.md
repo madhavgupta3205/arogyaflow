@@ -18,7 +18,7 @@
 - Seeded triage stores §8.2 labels as-is (`1–3 days`, `Moderate`). Chips limited to keys that follow unambiguously from §8.3 labels; the full chip-key list comes in Prompt 3.
 - Story patients: Kamla Devi (M; expired review + pending SUGAR), Harjit Singh (O; X-rays), Gurpreet Singh 45 (M→N referral, CT; MRI+PET are ordered live per §6.4). Past REVIEW visits keep `arrivalAt` = review check-in (§16).
 - Dates are IST `YYYY-MM-DD` (`lib/date.ts`).
-- Hindi names (please review): M सामान्य चिकित्सा · O अस्थि रोग · N तंत्रिका रोग · G-REG पंजीकरण काउंटर · G-WAIT प्रतीक्षा कक्ष · E-1 आपातकालीन विभाग · 101/102/103/201/202/301 कक्ष NNN · L-1 नमूना संग्रह प्रयोगशाला · R-1 रेडियोलॉजी – एक्स-रे · R-2 रेडियोलॉजी – सीटी/एमआरआई · R-3 रेडियोलॉजी – पीईटी
+- Hindi names (please review): M सामान्य चिकित्सा · O अस्थि रोग · N न्यूरोलॉजी · G-REG पंजीकरण काउंटर · G-WAIT प्रतीक्षा कक्ष · E-1 आपातकालीन विभाग · 101/102/103/201/202/301 कमरा NNN (matches §14.2 voice text) · L-1 नमूना संग्रह प्रयोगशाला · R-1 रेडियोलॉजी – एक्स-रे · R-2 रेडियोलॉजी – सीटी/एमआरआई · R-3 रेडियोलॉजी – पीईटी
 
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.

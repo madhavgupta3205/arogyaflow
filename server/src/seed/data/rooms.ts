@@ -44,7 +44,7 @@ export const ROOMS: {
   {
     code: '101',
     name: 'Room 101',
-    nameHi: 'कक्ष 101',
+    nameHi: 'कमरा 101',
     type: 'CONSULT',
     deptCode: 'M',
     floor: 'Ground',
@@ -54,7 +54,7 @@ export const ROOMS: {
   {
     code: '102',
     name: 'Room 102',
-    nameHi: 'कक्ष 102',
+    nameHi: 'कमरा 102',
     type: 'CONSULT',
     deptCode: 'M',
     floor: 'Ground',
@@ -64,7 +64,7 @@ export const ROOMS: {
   {
     code: '103',
     name: 'Room 103',
-    nameHi: 'कक्ष 103',
+    nameHi: 'कमरा 103',
     type: 'CONSULT',
     deptCode: 'M',
     floor: 'Ground',
@@ -74,7 +74,7 @@ export const ROOMS: {
   {
     code: '201',
     name: 'Room 201',
-    nameHi: 'कक्ष 201',
+    nameHi: 'कमरा 201',
     type: 'CONSULT',
     deptCode: 'O',
     floor: 'First',
@@ -84,7 +84,7 @@ export const ROOMS: {
   {
     code: '202',
     name: 'Room 202',
-    nameHi: 'कक्ष 202',
+    nameHi: 'कमरा 202',
     type: 'CONSULT',
     deptCode: 'O',
     floor: 'First',
@@ -94,7 +94,7 @@ export const ROOMS: {
   {
     code: '301',
     name: 'Room 301',
-    nameHi: 'कक्ष 301',
+    nameHi: 'कमरा 301',
     type: 'CONSULT',
     deptCode: 'N',
     floor: 'First',
