@@ -16,6 +16,7 @@ import {
   type DeptCode,
   type Lane,
 } from '../models/index.js';
+import { runTriage, type TriageResult } from '../services/triage/index.js';
 import { DEPARTMENTS } from './data/departments.js';
 import { DOCTORS } from './data/doctors.js';
 import { RETURNING_PATIENTS } from './data/returningPatients.js';
@@ -60,6 +61,8 @@ interface Ctx {
   rand: () => number;
   visits: Record<string, unknown>[];
   orders: Record<string, unknown>[];
+  /** Triage suggestion per visit spec, computed by the real pipeline (§8.4). */
+  triages: Map<VisitSpec, TriageResult>;
 }
 
 export interface SeedCounts {
@@ -212,19 +215,15 @@ function seedPatient(ctx: Ctx, spec: PatientSpec): Record<string, unknown> {
     );
     const arrivalAt = istDateTime(date, v.time);
     const doctor = pickDoctor(ctx, v.dept, v.doctor);
+    const suggestion = ctx.triages.get(v);
+    if (!suggestion) throw new Error(`No triage computed for ${spec.name}`);
+    // The seeded band is the staff-confirmed final band (§8.9); a differing suggestion
+    // counts as a staff change.
+    const changedByStaff = suggestion.suggestedBand !== v.band;
     const triage = {
-      chips: v.chips,
-      ...(v.freeText ? { freeText: v.freeText } : {}),
-      duration: v.duration,
-      severity: v.severity,
-      symptoms: [],
-      redFlags: [],
-      reasons: [],
-      suggestedBand: v.band,
-      confidence: 'MEDIUM',
-      llmStatus: 'SKIPPED',
-      changedByStaff: false,
-      ms: 0,
+      ...suggestion,
+      changedByStaff,
+      ...(changedByStaff ? { changeReason: 'Clinical judgement' } : {}),
     };
     const source = buildVisit(ctx, {
       patientId,
@@ -325,8 +324,22 @@ export async function seedDatabase(opts: { today?: string } = {}): Promise<SeedC
     rand: mulberry32(20261116),
     visits: [],
     orders: [],
+    triages: new Map(),
   };
-  const patients = [...RETURNING_PATIENTS, ...STORY_PATIENTS].map((p) => seedPatient(ctx, p));
+  const specs = [...RETURNING_PATIENTS, ...STORY_PATIENTS];
+  for (const p of specs)
+    for (const v of p.visits)
+      ctx.triages.set(
+        v,
+        await runTriage({
+          age: p.age,
+          chips: v.chips,
+          ...(v.freeText ? { freeText: v.freeText } : {}),
+          duration: v.duration,
+          severity: v.severity,
+        }),
+      );
+  const patients = specs.map((p) => seedPatient(ctx, p));
 
   await Patient.insertMany(patients);
   await Visit.insertMany(ctx.visits);

@@ -12,6 +12,7 @@ import {
   Visit,
 } from '../models/index.js';
 import { verifyPassword } from '../auth/password.js';
+import { runTriage, type ChipKey, type Duration, type Severity } from '../services/triage/index.js';
 import { useMemoryMongo } from '../test/memoryMongo.js';
 import { STORY_PATIENTS } from './data/storyPatients.js';
 import { TEST_CATALOGUE } from './data/testCatalogue.js';
@@ -166,5 +167,29 @@ describe('seedDatabase', () => {
   it('keeps historical createdAt timestamps', async () => {
     const v = await Visit.findOne().sort({ createdAt: 1 }).lean();
     expect(v!.createdAt!.getTime()).toBeLessThan(istDateTime(TODAY, '00:00').getTime());
+  });
+
+  it('seeded triage comes from the §8.4 pipeline (Prompt 3)', async () => {
+    const visits = await Visit.find().populate<{ patientId: { age: number } }>('patientId').lean();
+    for (const v of visits) {
+      const t = v.triage;
+      expect(t.reasons.length, String(v._id)).toBeGreaterThan(0);
+      const expected = await runTriage({
+        age: v.patientId.age,
+        chips: t.chips as ChipKey[],
+        ...(t.freeText ? { freeText: t.freeText } : {}),
+        duration: t.duration as Duration,
+        severity: t.severity as Severity,
+      });
+      expect(t).toMatchObject({
+        suggestedBand: expected.suggestedBand,
+        reasons: expected.reasons,
+        confidence: expected.confidence,
+        redFlags: expected.redFlags,
+        symptoms: expected.symptoms,
+        llmStatus: 'SKIPPED',
+        changedByStaff: v.band !== expected.suggestedBand,
+      });
+    }
   });
 });

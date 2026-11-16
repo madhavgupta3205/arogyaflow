@@ -9,6 +9,8 @@
 
 - **Prompt 2 — visit state machine + queue engine (2026-11-16):** `services/visits` has the §6.3 table (`stateMachine.ts`; T16 split per E24) and one function per transition (T1–T16). Each one checks the from-state, updates with a conditional `findOneAndUpdate`, and writes the audit entry and §15 events. `services/queue` holds the pure functions (`computeNewLaneOrder`, rejoin insertion, `callableReviews`, `chooseNext`, `estimateWait`), the Visit queries (no stored lists) and the atomic `claimWaitingVisit`. *Call next* locks the doctor (roster AVAILABLE→BUSY) before claiming, and retries if another doctor wins the claim. `socket/events.ts` has the typed §15 events behind a swappable sink (no-op until Prompt 4). 184 tests (94 new), covering §7 rules and §21 E3–E9, E13–E20, E24.
 
+- **Prompt 3 — triage, no LLM (2026-11-16):** `services/triage` runs the §8.4 pipeline: `keywordCheck` (en/Hinglish/Devanagari), merge, §8.5 red flags (`redFlags.ts`, rules as data), §8.6 band rules (`rules.ts`, as data, plus the age modifier), and §8.8 confidence. The LLM step is an injectable `LlmExtractor`; the default stub returns SKIPPED, and any throw becomes FAILED without blocking. It can add symptoms and red flags but never sets the band. Also `chips.ts` (§8.3, 30 keys with Hindi labels) and the zod `triageInputSchema` (§8.2) for Prompt 4. Seeded visits now go through `runTriage`. 368 tests (184 new): every red flag from chips and from text in all three scripts, every rule row with its band and reason, confidence, the pipeline, the schema and the seed.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -17,7 +19,7 @@
 - Fusion data = AANLIB pairs via github.com/xianming-gu/Havard-Medical-Image-Fusion-Datasets (the Harvard site has no bulk download).
 - `llmModel` default `qwen2.5:3b` until the Prompt 9 benchmark. JWT 8 h (§11.1, `JWT_EXPIRES_IN`).
 - Permission scopes `ownStatus` / `ownDept` / `ownLink` are passed on as `req.permissionScope`; the handlers that own the data (roster, stats, public routes) must enforce them.
-- Seeded triage stores §8.2 labels as-is (`1–3 days`, `Moderate`). Chips limited to keys that follow unambiguously from §8.3 labels; the full chip-key list comes in Prompt 3.
+- Seeded triage stores §8.2 labels as-is (`1–3 days`, `Moderate`).
 - Story patients: Kamla Devi (M; expired review + pending SUGAR), Harjit Singh (O; X-rays), Gurpreet Singh 45 (M→N referral, CT; MRI+PET are ordered live per §6.4). Past REVIEW visits keep `arrivalAt` = review check-in (§16).
 - Dates are IST `YYYY-MM-DD` (`lib/date.ts`).
 - Prompt 2 answers:
@@ -37,12 +39,30 @@
 - `rejoinCount`, `rejoinPosition` and `rejoinedAt` are reset at review check-in (T12), so each waiting episode (NEW lane, then each review) gets its own one rejoin.
 - Hindi names (please review): M सामान्य चिकित्सा · O अस्थि रोग · N न्यूरोलॉजी · G-REG पंजीकरण काउंटर · G-WAIT प्रतीक्षा कक्ष · E-1 आपातकालीन विभाग · 101/102/103/201/202/301 कमरा NNN (matches §14.2 voice text) · L-1 नमूना संग्रह प्रयोगशाला · R-1 रेडियोलॉजी – एक्स-रे · R-2 रेडियोलॉजी – सीटी/एमआरआई · R-3 रेडियोलॉजी – पीईटी
 
+- Prompt 3 triage answers:
+  - **Deviations from PRD §8.6 wording:**
+    - Breathlessness Mild *or* Moderate → URGENT.
+    - Fainting `<1 day` → URGENT "Fainting today"; longer → PRIORITY "Fainting reported earlier".
+    - Seizure (not ongoing) → URGENT "Seizure reported".
+    - "Fever > 5 days" (age ≥ 65) = `4–7 days` + `>1 week`.
+    - Fever `1–3 days`/`4–7 days`/`>1 week` → PRIORITY; `<1 day` → ROUTINE.
+    - **New PRIORITY rule:** chest pain at age < 40 → "Chest pain".
+    - The two new PRIORITY rows sit at the top of the PRIORITY block, so they never shadow URGENT rules.
+  - Reasons: the band comes from the first matching rule, and reasons list every matching rule in that band. "Age ≥ 65" replaces the reasons only when it raises the band.
+  - Dehydration "weakness" is a text signal. PREGNANCY_DANGER "severe pain" = Severe severity or a severe-pain phrase.
+  - With a red flag: rules are skipped, suggestedBand = URGENT, one reason per flag.
+  - Confidence: free text + a chip/keyword hit with the LLM SKIPPED or FAILED → MEDIUM. An OTHER-only chip → LOW.
+  - The band thresholds are rule data in `rules.ts`, not Settings (§18 doesn't list them).
+  - Seed: the seeded band is the staff-confirmed final band. Where the pipeline suggests a different band, the visit gets `changedByStaff: true` and `changeReason: 'Clinical judgement'` (24 of 41 visits).
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
 - SwinFusion output background is dark grey rather than pure black (cosmetic).
-- Seeded past visits use placeholder triage (`confidence: 'MEDIUM'`, empty reasons, `llmStatus: 'SKIPPED'`); the real values come from the triage pipeline (Prompt 3).
+- Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either (Gurpreet's "ek baar behosh ho gaye the" raises UNCONSCIOUS).
+- 24/41 seeded visits are marked `changedByStaff` because the seed's hand-picked bands are lower than the rules suggest (mostly ROUTINE vs PRIORITY). This may inflate override stats (§20). The fix is to align the seed bands with the suggestions, if wanted.
+- `llmRaw` validation against the §8.7 JSON schema comes in Prompt 9; for now the merge just drops unknown symptom/flag keys.
 - Room `mapX/mapY` are placeholder grid values.
 - Not in this phase: §24 symptom templates (Prompt 13), housekeeping job (§18), fusion demo uploads (Prompt 10).
 - Permission scopes are not yet enforced: "own status only" (roster), "own dept" (stats/audit) and "own link" (public visit) must be enforced in the routes in Prompt 4.
@@ -52,4 +72,49 @@
 - The server now needs local Mongo running (`brew services start mongodb-community`).
 
 ## Next step
-- Prompt 3 from BUILD_PLAN.md (triage: keywords + rules, no LLM yet).
+- Prompt 4 from BUILD_PLAN.md (REST API + Socket.IO; registration route uses `triageInputSchema` + `runTriage`).
+
+## Review: triage drafts (Prompt 3)
+Please review. The Hindi chip labels and every phrase not printed in PRD §8.5 are drafts (source: `server/src/services/triage/chips.ts`, `keywords.ts`). Romanised tokens also match their common spellings: mein/me/mai/main, nahi/nahin/nhi, saans/sans/saas/swas, pe/par, sir/sar, dard/darad, seene/sine, kamzori/kamjori, haath/hath. Devanagari is matched without nukta and with chandrabindu folded to anusvara (so ज़हर = जहर, साँस = सांस).
+- Hindi chip labels: FEVER बुखार · COUGH खाँसी · COLD_SORE_THROAT जुकाम/गले में खराश · CHEST_PAIN सीने में दर्द · BREATHLESSNESS साँस फूलना · HEADACHE सिरदर्द · DIZZINESS चक्कर आना · FAINTING बेहोशी/गश आना · SEIZURE दौरा/मिर्गी · WEAKNESS_ONE_SIDE एक तरफ़ कमज़ोरी · SLURRED_SPEECH बोलने में लड़खड़ाहट/मुँह टेढ़ा · NUMBNESS सुन्नपन/झुनझुनी · STOMACH_PAIN पेट दर्द · VOMITING उल्टी · DIARRHOEA दस्त · INJURY_FALL चोट/गिरना · HEAD_INJURY सिर में चोट · JOINT_PAIN जोड़ों में दर्द · BACK_PAIN कमर दर्द · SWELLING सूजन · SUSPECTED_FRACTURE हड्डी टूटने का शक · BLEEDING खून बहना · BURN जलना · SKIN_RASH त्वचा पर दाने/चकत्ते · URINARY पेशाब की समस्या · PREGNANCY गर्भावस्था संबंधी · POISONING ज़हर · ANIMAL_BITE जानवर/साँप का काटना · SELF_HARM खुद को नुकसान पहुँचाने के विचार · OTHER अन्य
+- Symptom keywords (chip ← phrases; `*` = any ending):
+  - FEVER: fever*, temperature, bukhar, bukhaar, bukar, taap, बुखार, ताप
+  - COUGH: cough*, khansi, khaansi, khasi, खांसी
+  - COLD_SORE_THROAT: cold, sore throat, throat pain, runny nose, zukam, jukam, zukaam, nazla, gala kharab, gale mein kharash, gale mein dard, जुकाम, नजला, गले में खराश, गले में दर्द
+  - CHEST_PAIN: chest pain, pain in chest, pain in my chest, pain in the chest, chest tightness, chhati mein dard, chati mein dard, chhaati mein dard, seene mein dard, sine mein dard, seena dard, dil mein dard, सीने में दर्द, छाती में दर्द, दिल में दर्द
+  - BREATHLESSNESS: breathless*, shortness of breath, short of breath, difficulty breathing, difficulty in breathing, breathing difficulty, breathing problem, saans phool*, saans lene mein dikkat, saans lene mein takleef, saans lene mein pareshani, saans ki takleef, saans ki dikkat, dam phool*, सांस फूल*, सांस लेने में दिक्कत, सांस लेने में तकलीफ, सांस की तकलीफ, दम फूल*
+  - HEADACHE: headache*, head pain, sir dard, sar dard, sirdard, sir mein dard, sar mein dard, सिरदर्द, सिर दर्द, सिर में दर्द
+  - DIZZINESS: dizz*, giddiness, giddy, vertigo, chakkar, chakar, चक्कर
+  - FAINTING: faint*, passed out, blacked out, gash aa*, chakkar kha kar gir*, chakkar khakar gir*, chakkar aake gir*, chakkar aa kar gir*, गश, चक्कर खाकर गिर*, चक्कर आकर गिर*
+  - SEIZURE: seizure*, fits, convuls*, epilep*, daura, daure, mirgi, mirgee, jhatke, jhatka, दौरा, दौरे, मिर्गी, झटके
+  - WEAKNESS_ONE_SIDE: weakness on one side, one side weak*, one sided weakness, left side weakness, right side weakness, paralys*, lakwa, lakhwa, laqwa, ek taraf kamzori, ek side kamzori, लकवा, एक तरफ कमजोरी
+  - SLURRED_SPEECH: slurred speech, slurring, face droop*, drooping face, face deviat*, muh tedha, munh tedha, muh tedhi, zuban ladkhada*, jaban ladkhada*, bolne mein dikkat, मुंह टेढा, जबान लडखडा*, बोलने में दिक्कत
+  - NUMBNESS: numb*, tingling, pins and needles, sunn, sunnpan, jhunjhuni, jhunjhunahat, सुन्न*, झुनझुनी
+  - STOMACH_PAIN: stomach pain, stomach ache, stomachache, abdominal pain, abdomen pain, tummy pain, pet dard, pet mein dard, पेट दर्द, पेट में दर्द
+  - VOMITING: vomit*, throwing up, ulti, ultee, ultiyan, उल्टी, उलटी
+  - DIARRHOEA: diarrh*, loose motion*, loose stools, dast, daste, दस्त
+  - INJURY_FALL: injur*, fell, fall, fallen, accident, chot, chot lag*, gir gaya, gir gayi, gir gaye, gir pada, gir padi, चोट, गिर गया, गिर गई, गिर गए, गिर पड*, दुर्घटना
+  - HEAD_INJURY: head injury, injury to head, injury on head, hit my head, hit his head, hit her head, sir pe chot, sir mein chot, sar pe chot, sar mein chot, sir phat*, सिर पे चोट, सिर में चोट
+  - JOINT_PAIN: joint pain, joints pain, pain in joints, knee pain, arthritis, jodon mein dard, jodo mein dard, ghutne mein dard, ghutno mein dard, जोडों में दर्द, घुटने में दर्द, घुटनों में दर्द
+  - BACK_PAIN: back pain, backache, lower back, kamar dard, kamar mein dard, peeth dard, peeth mein dard, कमर दर्द, कमर में दर्द, पीठ दर्द, पीठ में दर्द
+  - SWELLING: swell*, swollen, sujan, soojan, sooja, suja, सूजन
+  - SUSPECTED_FRACTURE: fractur*, broken bone, bone broken, haddi tut*, haddi toot*, हड्डी टूट*
+  - BLEEDING: bleed*, blood loss, blood coming, khoon beh*, khoon aa*, khoon nikal*, खून बह*, खून आ*, खून निकल*, रक्तस्राव
+  - BURN: burn, burns, burnt, burned, jal gaya, jal gayi, jal gaye, jala, jhulas*, जल गया, जल गई, जल गए, जला, झुलस*
+  - SKIN_RASH: rash*, itch*, hives, daane, dane, chakatte, khujli, दाने, चकत्ते, खुजली
+  - URINARY: urin*, peshab, peshaab, pishab, पेशाब, मूत्र
+  - PREGNANCY: pregnan*, expecting a baby, garbhvati, garbhavati, pet se, गर्भवती, गर्भ, गर्भावस्था
+  - POISONING: poison*, pesticide, zeher, zehar, zahar, jahar, keetnashak, जहर, विष, कीटनाशक
+  - ANIMAL_BITE: snake bite, snakebite, dog bite, dog bit, animal bite, bitten, bit by, saanp, saap, sanp, kutte ne kata, kutte ne kaata, kutta kaat*, bandar ne kata, सांप, कुत्ते ने काटा, काट लिया
+  - SELF_HARM: suicid*, kill myself, end my life, self harm, hurt myself, want to die, khudkushi, khud kushi, aatmahatya, atmahatya, marna chahta, marna chahti, jaan dena, आत्महत्या, खुदकुशी, मरना चाहता, मरना चाहती
+- Signal keywords:
+  - SWEATING: sweat*, pasina, paseena, pasine, पसीना, पसीने
+  - LEFT_ARM_PAIN: left arm pain, pain in left arm, pain in the left arm, pain in my left arm, baayen haath mein dard, bayen haath mein dard, baaye haath mein dard, baayein haath mein dard, left haath mein dard, बाएं हाथ में दर्द, बाएं बाजू में दर्द
+  - JAW_PAIN: jaw pain, pain in jaw, pain in the jaw, jabde mein dard, jabda dard, जबडे में दर्द
+  - ONGOING: abhi, abhi bhi, ongoing, still, continuous, not stopping, won't stop, ruk nahi raha, ruk nahi rahi, ruk nahi rahe, band nahi ho raha, अभी, रुक नहीं रहा, रुक नहीं रही, रुक नहीं रहे
+  - WEAKNESS: weak*, kamzori, kamjori, kamzor, कमजोरी, कमजोर, chakkar aur kamzori
+  - SEVERE_PAIN: severe pain, very painful, unbearable pain, tez dard, bahut dard, bahut tez dard, तेज दर्द, बहुत दर्द
+- Direct red-flag phrases:
+  - RESPIRATORY: can't breathe, cant breathe, cannot breathe, can not breathe, unable to breathe, not able to breathe, saans nahi aa rahi, saans nahi aa raha, saans nahi le pa*, सांस नहीं
+  - UNCONSCIOUS: unconscious*, not responding, unresponsive, behosh*, hosh nahi, बेहोश*, होश नहीं
+  - SEVERE_BLEEDING: heavy bleeding, bleeding heavily, bleeding a lot, bleeding won't stop, bleeding not stopping, lot of blood, khoon band nahi, khoon nahi ruk*, bahut khoon, खून बंद नहीं, खून नहीं रुक*, बहुत खून

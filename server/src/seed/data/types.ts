@@ -1,9 +1,8 @@
 import type { Band, DeptCode } from '../../models/enums.js';
+import type { ChipKey, Duration, Severity } from '../../services/triage/types.js';
 import type { TestKey } from './testCatalogue.js';
 
-// §8.2 values
-export type Duration = '<1 day' | '1–3 days' | '4–7 days' | '>1 week';
-export type Severity = 'Mild' | 'Moderate' | 'Severe';
+export type { Duration, Severity };
 
 export interface NotesSpec {
   chiefComplaint: string;
@@ -26,7 +25,7 @@ export interface VisitSpec {
   time: string; // IST 'HH:MM' arrival
   doctor?: string; // doctor name; otherwise picked from dept
   band: Band;
-  chips: string[];
+  chips: ChipKey[];
   freeText?: string;
   duration: Duration;
   severity: Severity;
