@@ -1,0 +1,19 @@
+import { z } from 'zod';
+
+const isProd = process.env.NODE_ENV === 'production';
+
+const envSchema = z.object({
+  PORT: z.coerce.number().int().positive().default(4000),
+  MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/arogyaflow'),
+  // Dev/test fallback only; production must set a real secret.
+  JWT_SECRET: isProd ? z.string().min(16) : z.string().min(1).default('dev-only-arogyaflow-secret'),
+  JWT_EXPIRES_IN: z.string().min(1).default('8h'), // PRD §11.1
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
+  return envSchema.parse(source);
+}
+
+export const env: Env = loadEnv();

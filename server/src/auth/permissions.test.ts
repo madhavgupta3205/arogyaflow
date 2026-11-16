@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest';
+import { PERMISSION_KEYS, can, type Actor, type Permission, type Scope } from './permissions.js';
+
+// PRD §4.2, transcribed row by row: [STAFF, DOCTOR, TECHNICIAN, PUBLIC]
+const MATRIX: Record<Permission, [Scope | null, Scope | null, Scope | null, Scope | null]> = {
+  registerPatient: ['all', null, null, null],
+  redirectEmergency: ['all', null, null, null],
+  changeBand: ['all', 'all', null, null],
+  checkInReview: ['all', null, null, null],
+  rejoinMissed: ['all', null, null, null],
+  editRoster: ['all', 'ownStatus', null, null],
+  callPatient: [null, 'all', null, null],
+  consultActions: [null, 'all', null, null],
+  viewPatientHistory: [null, 'all', null, null],
+  diagnostics: [null, null, 'all', null],
+  viewStatsAudit: ['all', 'ownDept', null, null],
+  demoControls: ['all', null, null, null],
+  viewOwnVisit: [null, null, null, 'ownLink'],
+  viewTvBoard: [null, null, null, 'all'],
+};
+const ACTORS: Actor[] = ['STAFF', 'DOCTOR', 'TECHNICIAN', 'PUBLIC'];
+
+describe('§4.2 permission matrix', () => {
+  it('has exactly the 14 matrix rows', () => {
+    expect(PERMISSION_KEYS.sort()).toEqual(Object.keys(MATRIX).sort());
+    expect(PERMISSION_KEYS).toHaveLength(14);
+  });
+
+  const cases = Object.entries(MATRIX).flatMap(([action, scopes]) =>
+    ACTORS.map((actor, i) => [action as Permission, actor, scopes[i] ?? null] as const),
+  );
+  it.each(cases)('%s × %s → %s', (action, actor, expected) => {
+    expect(can(actor, action)).toBe(expected);
+  });
+});
