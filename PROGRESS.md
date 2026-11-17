@@ -15,6 +15,8 @@
 
 - **Prompt 4 — REST API, Socket.IO, housekeeping (2026-11-17):** All in-scope §17 routes in `server/src/routes/` (zod bodies and queries, §4.2 checks). Registration goes through `services/registration` (triage check, find/create patient, E1, then `registerVisit`). Also new: `changeBand`, `buildQueueView`/`annotateLane`, roster PATCH, diagnostics (multer, §9.5 checks by magic bytes, `uploads/{visitId}/{orderId}/`, authenticated file route), the public card + TV board, and `/audit`. `socket/server.ts` binds the event sink to Socket.IO; clients `join` rooms, gated by `canJoinRoom`. `services/housekeeping` runs every 60 s and once at startup: today's roster, E29 catch-up, T16 after close, T7, T13, reservation expiry. All three scopes (ownStatus, ownDept, ownLink) are enforced. `lib/clock.ts` gives routes a clock that tests can pin. 466 tests (73 new), including the required Supertest flows and a socket test with real clients.
 
+- **Prompt 5a — design system, client only (2026-11-17):** arogya-ui tokens in `client/src/index.css` (brand `#0F766E`; band, lane, feedback, red-flag, 8 status tones and TV colours; px type scale; 4 px spacing; radius capped at 8 px; one overlay shadow; 150 ms motion plus the CALLED pulse). Fonts are bundled from @fontsource (Plex Sans, Devanagari, Mono 400/600), so they work offline. Restyled primitives in `components/ui/` (button, input/textarea, label, field, select, checkbox, table with skeleton/empty/error rows, dialog, toast, skeleton). Domain components: `BandChip`, `LaneChip`, `StatusChip` (visit, test, doctor), `AiTag` (`components/chips.tsx`), `RedFlagBanner`. Shells: `AppShell` (220 px nav, 52 px top bar) + `SplitPane`, and `PublicShell` (mobile with a language toggle; TV on a 1920×1080 stage scaled to fit). Dev-only routes `/dev/styleguide`, `/dev/styleguide/public` and `/dev/styleguide/tv` (left out of production builds). `npm run shots -w client -- <routes>` (Playwright) saves full-page PNGs at 1366×768, 390×844 and 1920×1080 to `client/.shots/` (gitignored) and flags page overflow and console errors. Client Vitest: 30 tests (format helpers; enums match the server; every status has a label, a tone and its tokens). Root `npm test` now runs server and client.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -73,6 +75,19 @@
   - Uploads (§9.5 read for this): 1–5 files of ≤ 10 MB, type from magic bytes. LAB takes PDF/JPG/PNG, RADIOLOGY JPG/PNG (§9.1). Files are checked in memory before they are written; the stored name is a nanoid plus the extension, and `originalName` is kept. Worklist order follows §9.4. `/refer` needs a `note`; `band` is optional. `/order-tests` `notes` → `consult.notes` (or `review.notes`).
   - `/stats/today` checks the scope, then returns 501 (payload in Prompt 13). `/demo/*` and `/public/rules` are not built (Prompts 13 and 7).
 
+- Prompt 5a answers:
+  - StatusChip covers `kind="visit" | "test" | "doctor"`. It has a different shape from band chips: sentence case, 1 px border, a small coloured square. Tones: Waiting/neutral, Called/amber-100, In consult/sky-800 outline, Missed/red-700 on white, Tests pending/amber-50, Reports ready/sky-50, Completed/emerald-50. Tests: Ordered/pending, Completed/done, Cancelled/muted. Doctor: Available/done, Busy/active, Break/pending, Off duty/muted.
+  - NEW lane chip is neutral (white, slate-700 text, slate-300 border); REVIEW is sky.
+  - Red-flag banner labels from PRD §8.9: "Sent to Emergency (E-1)" and "Not an emergency — keep in OPD". The second opens a reason field, and "Keep in OPD" stays disabled until a reason is entered.
+  - Fixed a scaffold bug: `html { font-size: 14px }` made 1 rem = 14 px. `html` is now 16 px, body text is 14 px, and type sizes are in px.
+  - The `@theme` scale is reset (`--text-*`, `--radius-*`, `--shadow-*`, `--animate-*`, `--font-weight-*: initial`), so classes like `text-4xl`, `rounded-2xl`, `shadow-lg` and `animate-bounce` don't exist.
+  - The red flag is red-600 (white text 4.77:1). All 29 token pairs pass 4.5:1 (checked in the browser).
+  - Toast uses Radix Toast from the installed `radix-ui` package with a small module store (no sonner). Errors stay until dismissed.
+  - The TV board lays out at 1920×1080 and scales to fit, so a 1366×768 TV shows the same board.
+  - `lib/domain.ts` mirrors the server enums; a test reads `server/src/models/enums.ts` to keep them in sync.
+  - Fixed a scaffold bug: client `build` ran `tsc -b`, which wrote `.js`/`.d.ts` next to the sources. It is now `tsc -b --noEmit && vite build`. Client tests have their own `tsconfig.test.json` (Node types), kept out of the browser tsconfig.
+  - Playwright 1.65 needs Chromium build 1255 (`npx playwright install chromium`, done once on this Mac).
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
@@ -89,9 +104,13 @@
 - The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
 - `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
 - The server now needs local Mongo running (`brew services start mongodb-community`).
+- The styleguide patient-page sample has draft Hindi (आपका टोकन, आपसे पहले, अनुमानित प्रतीक्षा, मिनट, अब आपकी बारी है, कृपया कमरा 101 में जाएँ।, and the loading/error lines). It is styleguide-only; please review before Prompt 7 moves these into `hi.json`.
+- AppShell targets ≥ 1366 px. Below 768 px the nav collapses to icons (no overflow), but staff screens aren't designed for phones.
+- No 80 mm slip styles yet beyond the base `@media print` rule (black on white); the slip is a later prompt.
+- Table headers use weight 500, but Devanagari 500 isn't loaded (staff screens are English only).
 
 ## Next step
-- Review Prompt 4 in REVIEW (plan mode); in parallel, Prompt 5a (design system, client only) in BUILD.
+- Review Prompt 5a (screenshots: `npm run shots -w client -- /dev/styleguide /dev/styleguide/public /dev/styleguide/tv`), then build the feature screens on these parts (Login and Staff Desk first).
 
 ## Review: triage drafts (Prompt 3)
 Please review. The Hindi chip labels and every phrase not printed in PRD §8.5 are drafts (source: `server/src/services/triage/chips.ts`, `keywords.ts`). Romanised tokens also match their common spellings: mein/me/mai/main, nahi/nahin/nhi, saans/sans/saas/swas, pe/par, sir/sar, dard/darad, seene/sine, kamzori/kamjori, haath/hath. Devanagari is matched without nukta and with chandrabindu folded to anusvara (so ज़हर = जहर, साँस = सांस).

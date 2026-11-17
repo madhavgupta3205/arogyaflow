@@ -1,70 +1,344 @@
 @import 'tailwindcss';
 
 /*
- * AROGYAflow design tokens (see .claude/skills/arogya-ui/SKILL.md §2).
- * Neutral slate base, one brand colour (teal-700) for primary actions and focus rings.
- * Components use these tokens only — never raw hex.
+ * AROGYAflow design tokens (.claude/skills/arogya-ui/SKILL.md §2).
+ *
+ * This file is the ONLY place colours are written down. Components use the
+ * semantic utilities generated below (bg-band-urgent-bg, text-status-done-fg,
+ * border-border, …), never raw hex or palette names.
+ *
+ * Neutral slate base. One brand colour (#0F766E, the skill's teal-700) for
+ * primary actions and focus rings only.
  */
 :root {
+  /* Brand — written as the exact hex from the skill (Tailwind v4's teal-700 is
+     a slightly different oklch value). */
+  --brand: #0f766e;
+  --brand-hover: #115e59;
+
+  /* Neutral surfaces and text */
   --background: var(--color-white);
   --foreground: var(--color-slate-900);
+  --surface: var(--color-white);
+  --surface-subtle: var(--color-slate-50);
   --muted: var(--color-slate-100);
   --muted-foreground: var(--color-slate-600);
   --border: var(--color-slate-200);
+  --border-strong: var(--color-slate-300);
   --input: var(--color-slate-300);
-  --ring: var(--color-teal-700);
-  --primary: var(--color-teal-700);
+  --row-hover: var(--color-slate-50);
+  --ring: var(--brand);
+  --primary: var(--brand);
+  --primary-hover: var(--brand-hover);
   --primary-foreground: var(--color-white);
   --secondary: var(--color-slate-100);
+  --secondary-hover: var(--color-slate-200);
   --secondary-foreground: var(--color-slate-900);
-  --accent: var(--color-slate-50);
+  --accent: var(--color-slate-100);
   --accent-foreground: var(--color-slate-900);
-  --destructive: var(--color-red-600);
+  --destructive: var(--color-red-700);
+  --destructive-hover: var(--color-red-800);
   --destructive-foreground: var(--color-white);
+  --error-text: var(--color-red-700);
   --popover: var(--color-white);
   --popover-foreground: var(--color-slate-900);
-  --card: var(--color-white);
-  --card-foreground: var(--color-slate-900);
+  --overlay: rgb(15 23 42 / 0.4);
+
+  /* Triage bands (§2 table). Routine is slate, not green: routine isn't "good". */
+  --band-urgent-bg: var(--color-red-50);
+  --band-urgent-fg: var(--color-red-700);
+  --band-priority-bg: var(--color-amber-50);
+  --band-priority-fg: var(--color-amber-800);
+  --band-routine-bg: var(--color-slate-100);
+  --band-routine-fg: var(--color-slate-700);
+
+  /* Lanes. Review per §2; New is neutral so Review stands out. */
+  --lane-review-bg: var(--color-sky-50);
+  --lane-review-fg: var(--color-sky-800);
+  --lane-new-bg: var(--color-white);
+  --lane-new-fg: var(--color-slate-700);
+  --lane-new-border: var(--color-slate-300);
+
+  /* Feedback */
+  --success-bg: var(--color-emerald-50);
+  --success-fg: var(--color-emerald-700);
+  --warning-bg: var(--color-amber-100);
+  --warning-fg: var(--color-amber-900);
+
+  /* Red-flag banner: the only loud element in the app */
+  --redflag-bg: var(--color-red-600);
+  --redflag-fg: var(--color-white);
+  --redflag-action-fg: var(--color-red-800);
+
+  /* Status tones (StatusChip): bg / fg / border / dot */
+  --status-neutral-bg: var(--color-white);
+  --status-neutral-fg: var(--color-slate-700);
+  --status-neutral-border: var(--color-slate-300);
+  --status-neutral-dot: var(--color-slate-400);
+
+  --status-attention-bg: var(--color-amber-100);
+  --status-attention-fg: var(--color-amber-900);
+  --status-attention-border: var(--color-amber-300);
+  --status-attention-dot: var(--color-amber-600);
+
+  --status-active-bg: var(--color-white);
+  --status-active-fg: var(--color-sky-800);
+  --status-active-border: var(--color-sky-800);
+  --status-active-dot: var(--color-sky-700);
+
+  --status-danger-bg: var(--color-white);
+  --status-danger-fg: var(--color-red-700);
+  --status-danger-border: var(--color-red-300);
+  --status-danger-dot: var(--color-red-600);
+
+  --status-pending-bg: var(--color-amber-50);
+  --status-pending-fg: var(--color-amber-800);
+  --status-pending-border: var(--color-amber-200);
+  --status-pending-dot: var(--color-amber-500);
+
+  --status-ready-bg: var(--color-sky-50);
+  --status-ready-fg: var(--color-sky-800);
+  --status-ready-border: var(--color-sky-200);
+  --status-ready-dot: var(--color-sky-600);
+
+  --status-done-bg: var(--color-emerald-50);
+  --status-done-fg: var(--color-emerald-700);
+  --status-done-border: var(--color-emerald-200);
+  --status-done-dot: var(--color-emerald-600);
+
+  --status-muted-bg: var(--color-slate-50);
+  --status-muted-fg: var(--color-slate-600);
+  --status-muted-border: var(--color-slate-200);
+  --status-muted-dot: var(--color-slate-300);
+
+  /* TV board (§3): dark slate-950, white text */
+  --tv-bg: var(--color-slate-950);
+  --tv-fg: var(--color-white);
+  --tv-muted: var(--color-slate-300);
+  --tv-border: var(--color-slate-800);
+  --tv-panel: var(--color-slate-900);
+  --tv-highlight: var(--color-teal-500);
+
   --radius: 6px;
 }
 
 @theme inline {
+  /* Fonts — IBM Plex Sans + Devanagari share one stack so mixed text matches */
+  --font-*: initial;
   --font-sans: 'IBM Plex Sans', 'IBM Plex Sans Devanagari', system-ui, sans-serif;
-  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --font-mono: 'IBM Plex Mono', 'IBM Plex Sans Devanagari', ui-monospace, monospace;
 
+  /* Weights: 400 and 600, plus 500 for table headers */
+  --font-weight-*: initial;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+
+  /* Type scale in px (html stays 16 px). Desktop text never exceeds 24 px. */
+  --text-*: initial;
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-table: 13px;
+  --text-table--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-public: 17px;
+  --text-public--line-height: 24px;
+  --text-title: 18px;
+  --text-title--line-height: 24px;
+  --text-xl: 24px;
+  --text-xl--line-height: 32px;
+  /* Public screens only */
+  --text-tv-label: 28px;
+  --text-tv-label--line-height: 36px;
+  --text-token: 56px;
+  --text-token--line-height: 64px;
+  --text-tv-now: 120px;
+  --text-tv-now--line-height: 128px;
+
+  --tracking-chip: 0.05em;
+
+  /* 4 px spacing grid */
+  --spacing: 4px;
+
+  /* Radius: 6 px controls, 8 px max for panels. Nothing rounder exists. */
+  --radius-*: initial;
+  --radius-sm: 4px;
+  --radius-md: var(--radius);
+  --radius-lg: 8px;
+
+  /* Shadows only on overlays (dialogs, popovers, toasts) */
+  --shadow-*: initial;
+  --shadow-overlay: 0 8px 24px rgb(15 23 42 / 0.14), 0 1px 3px rgb(15 23 42 / 0.08);
+
+  /* Motion: 150 ms fade/slide only; the pulse is reserved for the CALLED alert */
+  --animate-*: initial;
+  --animate-fade-in: fade-in 150ms ease-out;
+  --animate-fade-out: fade-out 150ms ease-in;
+  --animate-slide-in: slide-in 150ms ease-out;
+  --animate-called: called-pulse 1.6s ease-in-out infinite;
+
+  /* Colours */
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface: var(--surface);
+  --color-surface-subtle: var(--surface-subtle);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-input: var(--input);
+  --color-row-hover: var(--row-hover);
   --color-ring: var(--ring);
   --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
+  --color-secondary-hover: var(--secondary-hover);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-hover: var(--destructive-hover);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-error-text: var(--error-text);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
+  --color-overlay: var(--overlay);
 
-  --radius-sm: 4px;
-  --radius-md: var(--radius);
-  --radius-lg: 8px;
+  --color-band-urgent-bg: var(--band-urgent-bg);
+  --color-band-urgent-fg: var(--band-urgent-fg);
+  --color-band-priority-bg: var(--band-priority-bg);
+  --color-band-priority-fg: var(--band-priority-fg);
+  --color-band-routine-bg: var(--band-routine-bg);
+  --color-band-routine-fg: var(--band-routine-fg);
+
+  --color-lane-review-bg: var(--lane-review-bg);
+  --color-lane-review-fg: var(--lane-review-fg);
+  --color-lane-new-bg: var(--lane-new-bg);
+  --color-lane-new-fg: var(--lane-new-fg);
+  --color-lane-new-border: var(--lane-new-border);
+
+  --color-success-bg: var(--success-bg);
+  --color-success-fg: var(--success-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-warning-fg: var(--warning-fg);
+
+  --color-redflag-bg: var(--redflag-bg);
+  --color-redflag-fg: var(--redflag-fg);
+  --color-redflag-action-fg: var(--redflag-action-fg);
+
+  --color-status-neutral-bg: var(--status-neutral-bg);
+  --color-status-neutral-fg: var(--status-neutral-fg);
+  --color-status-neutral-border: var(--status-neutral-border);
+  --color-status-neutral-dot: var(--status-neutral-dot);
+  --color-status-attention-bg: var(--status-attention-bg);
+  --color-status-attention-fg: var(--status-attention-fg);
+  --color-status-attention-border: var(--status-attention-border);
+  --color-status-attention-dot: var(--status-attention-dot);
+  --color-status-active-bg: var(--status-active-bg);
+  --color-status-active-fg: var(--status-active-fg);
+  --color-status-active-border: var(--status-active-border);
+  --color-status-active-dot: var(--status-active-dot);
+  --color-status-danger-bg: var(--status-danger-bg);
+  --color-status-danger-fg: var(--status-danger-fg);
+  --color-status-danger-border: var(--status-danger-border);
+  --color-status-danger-dot: var(--status-danger-dot);
+  --color-status-pending-bg: var(--status-pending-bg);
+  --color-status-pending-fg: var(--status-pending-fg);
+  --color-status-pending-border: var(--status-pending-border);
+  --color-status-pending-dot: var(--status-pending-dot);
+  --color-status-ready-bg: var(--status-ready-bg);
+  --color-status-ready-fg: var(--status-ready-fg);
+  --color-status-ready-border: var(--status-ready-border);
+  --color-status-ready-dot: var(--status-ready-dot);
+  --color-status-done-bg: var(--status-done-bg);
+  --color-status-done-fg: var(--status-done-fg);
+  --color-status-done-border: var(--status-done-border);
+  --color-status-done-dot: var(--status-done-dot);
+  --color-status-muted-bg: var(--status-muted-bg);
+  --color-status-muted-fg: var(--status-muted-fg);
+  --color-status-muted-border: var(--status-muted-border);
+  --color-status-muted-dot: var(--status-muted-dot);
+
+  --color-tv-bg: var(--tv-bg);
+  --color-tv-fg: var(--tv-fg);
+  --color-tv-muted: var(--tv-muted);
+  --color-tv-border: var(--tv-border);
+  --color-tv-panel: var(--tv-panel);
+  --color-tv-highlight: var(--tv-highlight);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes called-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
 }
 
 @layer base {
   * {
-    @apply border-border outline-ring/50;
-  }
-  html {
-    font-size: 14px;
+    @apply border-border;
   }
   body {
-    @apply bg-background text-foreground font-sans antialiased;
+    @apply bg-background text-foreground font-sans text-base antialiased;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
+  }
+  [lang='hi'] {
+    font-family: 'IBM Plex Sans Devanagari', 'IBM Plex Sans', system-ui, sans-serif;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Print (slip): black on white only */
+@media print {
+  *,
+  *::before,
+  *::after {
+    background: transparent !important;
+    color: #000 !important;
+    box-shadow: none !important;
   }
 }

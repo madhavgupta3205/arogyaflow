@@ -1,1 +1,6 @@
-{}
+{
+  "common": {
+    "appName": "AROGYAflow",
+    "language": "भाषा"
+  }
+}
