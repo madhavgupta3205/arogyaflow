@@ -5,6 +5,7 @@ import { Department } from '../../models/Department.js';
 import { Doctor } from '../../models/Doctor.js';
 import type { DeptCode, Lane, VisitOutcome, VisitStatus } from '../../models/enums.js';
 import { Room } from '../../models/Room.js';
+import { getSettings } from '../../models/Settings.js';
 import { TestOrder } from '../../models/TestOrder.js';
 import { Visit } from '../../models/Visit.js';
 import { TEST_CATALOGUE } from '../../seed/data/testCatalogue.js';
@@ -36,6 +37,8 @@ export interface PublicVisitCard {
   status: VisitStatus;
   outcome: VisitOutcome | null;
   ahead: number | null;
+  /** §11.5 "Almost your turn": WAITING and `ahead ≤ almostTurnThreshold` (§18). */
+  almostTurn: boolean;
   estimate: WaitEstimate | null;
   room: Place | null;
   doctorName: string | null;
@@ -53,6 +56,8 @@ export interface CardInput {
   visit: LeanVisit;
   dept: { name: string; nameHi: string } | null;
   wait: { ahead: number; estimate: WaitEstimate } | null;
+  /** Settings `almostTurnThreshold` (§18). */
+  almostTurnThreshold: number;
   room: Place | null;
   doctorName: string | null;
   tests: {
@@ -96,6 +101,7 @@ export function toPublicVisitCard(c: CardInput): PublicVisitCard {
     status: v.status,
     outcome: v.outcome ?? null,
     ahead: c.wait?.ahead ?? null,
+    almostTurn: v.status === 'WAITING' && !!c.wait && c.wait.ahead <= c.almostTurnThreshold,
     estimate: c.wait?.estimate ?? null,
     room: c.room,
     doctorName: c.doctorName,
@@ -131,11 +137,12 @@ export async function getPublicVisit(
   const roomCodes = [...new Set([visit.roomCode, ...orders.map((o) => o.locationCode)])].filter(
     (c): c is string => !!c,
   );
-  const [dept, rooms, doctor, wait] = await Promise.all([
+  const [dept, rooms, doctor, wait, settings] = await Promise.all([
     Department.findOne({ code: visit.deptCode }).lean(),
     Room.find({ code: { $in: roomCodes } }).lean(),
     visit.doctorId ? Doctor.findById(visit.doctorId, { name: 1 }).lean() : null,
     visit.status === 'WAITING' ? getWaitEstimate(visit._id, now) : null,
+    getSettings(),
   ]);
   const roomBy = new Map(rooms.map((r) => [r.code, r]));
   const showRoom = visit.status === 'CALLED' || visit.status === 'IN_CONSULT';
@@ -143,6 +150,7 @@ export async function getPublicVisit(
     visit,
     dept,
     wait,
+    almostTurnThreshold: settings.almostTurnThreshold,
     room: showRoom ? place(roomBy.get(visit.roomCode ?? '')) : null,
     doctorName: showRoom ? (doctor?.name ?? null) : null,
     tests: orders.map((o) => ({

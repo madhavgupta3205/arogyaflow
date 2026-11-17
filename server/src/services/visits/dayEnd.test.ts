@@ -12,8 +12,10 @@ import {
   setupHospital,
   staff,
   sys,
+  useRecordedEvents,
   type Hospital,
 } from '../../test/visitFixtures.js';
+import { socketRooms } from '../../socket/events.js';
 import { callNext, callSpecific, startConsult } from './call.js';
 import { orderTests } from './consult.js';
 import { closeDay } from './dayEnd.js';
@@ -21,6 +23,7 @@ import { markNotHere } from './missed.js';
 import { checkInReview, markReportsReady } from './reviews.js';
 
 useMemoryMongo();
+const events = useRecordedEvents();
 let h: Hospital;
 beforeEach(async () => {
   h = await setupHospital();
@@ -72,8 +75,15 @@ describe('closeDay — T16 / §21 E24', () => {
     expect(w.reviewReservedUntil).toBeDefined();
     await callSpecific(ctx(h.m2, at('15:50')), c._id, 'review before close');
 
+    events.length = 0;
     const r = await closeDay(sys(at('16:05')), '2026-11-16');
     expect(r.reviewsBackToReady).toBe(2);
+    // The called review's doctor hears visit:changed although T16 unsets doctorId.
+    const calledPublicId = (await get(c._id))!.publicId;
+    const changed = events.find(
+      (e) => e.event === 'visit:changed' && e.payload.publicId === calledPublicId,
+    );
+    expect(changed?.rooms).toContain(socketRooms.doctor(h.m2.doctorId.toString()));
     for (const before of [w, c]) {
       const after = (await get(before._id))!;
       expect(after.status).toBe('REPORTS_READY');

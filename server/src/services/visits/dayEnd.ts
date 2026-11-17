@@ -5,7 +5,8 @@ import type { DeptCode } from '../../models/enums.js';
 import { getSettings } from '../../models/Settings.js';
 import { Visit } from '../../models/Visit.js';
 import type { LeanVisit } from '../queue/queries.js';
-import { applyTransition, emitVisitAndQueue, freeDoctor, type SystemCtx } from './common.js';
+import { emitEvent, queueChanged, visitChanged } from '../../socket/events.js';
+import { applyTransition, freeDoctor, type SystemCtx } from './common.js';
 import type { TransitionId } from './stateMachine.js';
 
 export interface DayEndResult {
@@ -78,7 +79,9 @@ export async function closeDay(
     if (id === 'T16_NEW') result.notSeen++;
     else if (id === 'T16_REVIEW') result.reviewsBackToReady++;
     else result.noShow++;
-    emitVisitAndQueue(updated);
+    // T16_REVIEW unsets doctorId; the doctor who had called the patient must still hear it.
+    emitEvent(visitChanged({ ...updated, doctorId: v.doctorId ?? updated.doctorId }));
+    emitEvent(queueChanged(updated.deptCode));
   }
   for (const f of freed) await freeDoctor(f.doctorId, f.dept, ctx.now, date);
   return result;

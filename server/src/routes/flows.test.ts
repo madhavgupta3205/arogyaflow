@@ -2,6 +2,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AuditLog } from '../models/AuditLog.js';
 import { Roster } from '../models/Roster.js';
+import { TestOrder } from '../models/TestOrder.js';
 import { Visit } from '../models/Visit.js';
 import { runHousekeeping } from '../services/housekeeping/housekeeping.js';
 import {
@@ -242,6 +243,50 @@ describe('flow 2: order tests → upload → reports ready → check-in → revi
   });
 });
 
+describe('closed visits take no results (T13, E17)', () => {
+  async function visitWithOrder(phone: string) {
+    const reg = await registerViaApi(h.tokens.staff, { phone });
+    const id: string = reg.body.visit._id;
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    const { orders } = (
+      await post(`/visits/${id}/order-tests`, h.tokens.m1, { tests: [{ testKey: 'CBC' }] })
+    ).body;
+    return { id, orderId: orders[0]._id as string };
+  }
+
+  it('housekeeping T13 cancels the still-ORDERED tests and emits tests:changed; upload → 409', async () => {
+    const { id, orderId } = await visitWithOrder('9811100005');
+    const validUntil = (await Visit.findById(id).lean())!.reviewValidUntil!;
+    events.length = 0;
+    await runHousekeeping(plusMin(validUntil, 1));
+    expect(await Visit.findById(id).lean()).toMatchObject({
+      status: 'COMPLETED',
+      outcome: 'EXPIRED',
+    });
+    expect(await TestOrder.findById(orderId).lean()).toMatchObject({
+      status: 'CANCELLED',
+      cancelReason: 'Review expired',
+    });
+    expect(events.some((e) => e.event === 'tests:changed' && e.payload.visitId === id)).toBe(true);
+    expect((await get('/tests/worklist', h.tokens.tech)).body.items).toEqual([]);
+    const late = await upload(orderId, PDF, 'cbc.pdf');
+    expect(late.status).toBe(409);
+    expect(late.body.error.code).toBe('ORDER_NOT_OPEN');
+  });
+
+  it('an order left ORDERED on a visit that is not TESTS_PENDING → 409 VISIT_NOT_OPEN', async () => {
+    const { id, orderId } = await visitWithOrder('9811100006');
+    await Visit.updateOne({ _id: id }, { $set: { status: 'COMPLETED', outcome: 'EXPIRED' } });
+    const up = await upload(orderId, PDF, 'cbc.pdf');
+    expect(up.status).toBe(409);
+    expect(up.body.error.code).toBe('VISIT_NOT_OPEN');
+    const c = await post(`/tests/${orderId}/cancel`, h.tokens.tech, { reason: 'Patient left' });
+    expect(c.body.error.code).toBe('VISIT_NOT_OPEN');
+    expect((await TestOrder.findById(orderId).lean())!.status).toBe('ORDERED');
+  });
+});
+
 describe('E1 / E2 duplicate registration', () => {
   it('409 with the existing token for the same patient, dept and day; another dept is allowed', async () => {
     const first = await registerViaApi(h.tokens.staff);
@@ -292,6 +337,55 @@ describe('E14 re-registration', () => {
     expect((await Visit.findById(id).lean())!.outcome).toBe('NO_SHOW');
     expect((await registerViaApi(h.tokens.staff)).status).toBe(201);
   });
+
+  it('re-register right after the window, before housekeeping runs T7', async () => {
+    const reg = await registerViaApi(h.tokens.staff);
+    const id = reg.body.visit._id;
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/not-here`, h.tokens.m1); // missedAt 10:00
+    clock.set(plusMin(at('10:00'), 30)); // still inside the 30-min window
+    expect((await registerViaApi(h.tokens.staff)).status).toBe(409);
+    clock.set(plusMin(at('10:00'), 31));
+    const again = await registerViaApi(h.tokens.staff);
+    expect(again.status).toBe(201);
+    expect(again.body.visit.token).toBe('M-002');
+    expect((await Visit.findById(id).lean())!.status).toBe('MISSED'); // T7 not run yet
+  });
+});
+
+describe('E1 for a checked-in review (dated an earlier day)', () => {
+  it('blocks a same-dept registration while the review is WAITING, CALLED or IN_CONSULT', async () => {
+    const reg = await registerViaApi(h.tokens.staff, { phone: '9811100007' });
+    const id = reg.body.visit._id;
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    const { orders } = (
+      await post(`/visits/${id}/order-tests`, h.tokens.m1, { tests: [{ testKey: 'CBC' }] })
+    ).body;
+    await upload(orders[0]._id, PDF, 'cbc.pdf');
+
+    clock.set(at('10:00', '2026-11-17'));
+    await Roster.create({ date: '2026-11-17', doctorId: h.m1.doctorId, roomCode: '101' });
+    expect((await post(`/visits/${id}/check-in`, h.tokens.staff)).status).toBe(200);
+    expect((await Visit.findById(id).lean())!.date).toBe('2026-11-16');
+
+    const dupWaiting = await registerViaApi(h.tokens.staff, { phone: '9811100007' });
+    expect(dupWaiting.status).toBe(409);
+    expect(dupWaiting.body.error).toMatchObject({
+      code: 'DUPLICATE_VISIT',
+      details: { visitId: id, token: 'MR-001' },
+    });
+    await post('/queues/next', h.tokens.m1);
+    expect((await registerViaApi(h.tokens.staff, { phone: '9811100007' })).status).toBe(409);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    expect((await registerViaApi(h.tokens.staff, { phone: '9811100007' })).status).toBe(409);
+    // Another dept is still allowed (E2); once the review is done, so is this one.
+    expect((await registerViaApi(h.tokens.staff, { phone: '9811100007', dept: 'N' })).status).toBe(
+      201,
+    );
+    await post(`/visits/${id}/complete`, h.tokens.m1, { notes: 'Reports normal' });
+    expect((await registerViaApi(h.tokens.staff, { phone: '9811100007' })).status).toBe(201);
+  });
 });
 
 describe('§8.9 / E12 reasons pass through POST /visits', () => {
@@ -336,6 +430,8 @@ describe('§8.9 / E12 reasons pass through POST /visits', () => {
       { ...body.triageResult, suggestedBand: 'ROUTINE', redFlags: [] },
       { ...body.triageResult, redFlags: [] },
       { ...body.triageResult, chips: ['COUGH'] },
+      { ...body.triageResult, symptoms: [] },
+      { ...body.triageResult, confidence: 'HIGH' }, // rules say MEDIUM (free text, no LLM)
     ];
     for (const triageResult of tampered) {
       const r = await post('/visits', h.tokens.staff, {
@@ -353,6 +449,29 @@ describe('§8.9 / E12 reasons pass through POST /visits', () => {
     });
     expect(ageMismatch.body.error.code).toBe('TRIAGE_MISMATCH');
     expect(await Visit.countDocuments()).toBe(0);
+  });
+
+  it('stores reasons rebuilt on the server, not the ones the client sent', async () => {
+    const body = await registrationBody(h.tokens.staff, { phone: '9811100008' });
+    const genuine = (body.triageResult as unknown as { reasons: string[] }).reasons;
+    const r = await post('/visits', h.tokens.staff, {
+      ...body,
+      triageResult: { ...body.triageResult, reasons: ['Fast-track: VIP'] },
+    });
+    expect(r.status).toBe(201);
+    const stored = await Visit.findById(r.body.visit._id).lean();
+    expect(stored!.triage!.reasons).toEqual(genuine);
+  });
+
+  it('NURSE_CHECK follows the verified confidence: a client claiming HIGH for LOW → 400', async () => {
+    const body = await registrationBody(h.tokens.staff, { chips: ['OTHER'] });
+    expect(body.triageResult).toMatchObject({ confidence: 'LOW' });
+    const r = await post('/visits', h.tokens.staff, {
+      ...body,
+      triageResult: { ...body.triageResult, confidence: 'HIGH' },
+    });
+    expect(r.status).toBe(400);
+    expect(r.body.error.code).toBe('TRIAGE_MISMATCH');
   });
 
   it('follow-up and LOW confidence add FOLLOW_UP and NURSE_CHECK tags', async () => {

@@ -8,6 +8,7 @@ import { DEPT_CODES, BANDS, type DeptCode, VISIT_TAGS } from '../../models/enums
 import { getSettings } from '../../models/Settings.js';
 import { Visit } from '../../models/Visit.js';
 import { getWaitEstimate, type LeanVisit } from '../queue/queries.js';
+import { MS_PER_MINUTE } from '../queue/types.js';
 import type { WaitEstimate } from '../queue/estimateWait.js';
 import { triageInputSchema } from '../triage/schema.js';
 import { triageResultSchema, verifyTriageResult } from '../triage/verify.js';
@@ -42,24 +43,51 @@ export type EmergencyBody = z.infer<typeof emergencyBodySchema>;
 const MISMATCH_MESSAGES = {
   INPUT_MISMATCH: 'triageResult does not match triageInput; run the preview again',
   MISSING_RED_FLAG: 'triageResult is missing a red flag raised by the rules',
+  MISSING_SYMPTOM: 'triageResult is missing a symptom found by the rules',
   SUGGESTION_TOO_LOW: 'triageResult suggests a lower band than the rules',
+  CONFIDENCE_MISMATCH: 'triageResult confidence does not match the rules',
 } as const;
 
+/** Verifies the client's triageResult; returns the one to store (server-built reasons). */
 async function checkTriage(body: {
   patient: { age: number };
   triageInput: RegisterBody['triageInput'];
   triageResult: RegisterBody['triageResult'];
-}): Promise<void> {
+}): Promise<RegisterBody['triageResult']> {
   if (body.triageInput.age !== body.patient.age) {
     throw new HttpError(400, 'TRIAGE_MISMATCH', 'triageInput.age must equal patient.age');
   }
-  const mismatch = await verifyTriageResult(body.triageInput, body.triageResult);
-  if (mismatch) throw new HttpError(400, 'TRIAGE_MISMATCH', MISMATCH_MESSAGES[mismatch]);
+  const v = await verifyTriageResult(body.triageInput, body.triageResult);
+  if (!v.ok) throw new HttpError(400, 'TRIAGE_MISMATCH', MISMATCH_MESSAGES[v.mismatch]);
+  return v.result;
 }
 
-/** E1: the patient's visits that block a new registration in `dept` on `date`. */
-function activeSameDayFilter(patientId: Types.ObjectId, dept: DeptCode, date: string) {
-  return { patientId, deptCode: dept, date, status: { $ne: 'COMPLETED' as const } };
+/**
+ * E1: the patient's visits that block a new registration in `dept`:
+ *  - any non-COMPLETED visit of that dept dated `date`, except a MISSED one whose
+ *    rejoin window has passed (`missedBefore`), so E14 re-registration works right
+ *    away instead of after the next housekeeping T7;
+ *  - a REVIEW-lane visit WAITING, CALLED or IN_CONSULT in that dept, whatever its
+ *    `date` (a review checked in today keeps the date of its first visit).
+ */
+function duplicateVisitFilter(
+  patientId: Types.ObjectId,
+  dept: DeptCode,
+  date: string,
+  missedBefore: Date,
+) {
+  return {
+    patientId,
+    deptCode: dept,
+    $or: [
+      {
+        date,
+        status: { $ne: 'COMPLETED' as const },
+        $nor: [{ status: 'MISSED' as const, missedAt: { $lt: missedBefore } }],
+      },
+      { lane: 'REVIEW' as const, status: { $in: ['WAITING', 'CALLED', 'IN_CONSULT'] as const } },
+    ],
+  };
 }
 
 function duplicateError(v: LeanVisit): HttpError {
@@ -88,7 +116,7 @@ export interface Slip {
 
 /**
  * §17.3 POST /visits: verify triage, find/create the patient, block E1 duplicates
- * (only non-COMPLETED visits of the same dept and day, so E14 re-registration works),
+ * (see `duplicateVisitFilter`),
  * then T1 via `registerVisit` (which enforces the §8.9 / E12 reasons and audits them).
  * Returns the visit and the §12.3 slip data (no band, no symptoms).
  */
@@ -96,20 +124,22 @@ export async function registerPatientVisit(
   ctx: TransitionCtx,
   body: RegisterBody,
 ): Promise<{ visit: LeanVisit; slip: Slip }> {
-  await checkTriage(body);
+  const triageResult = await checkTriage(body);
   const patient = await findOrCreatePatient(body.patient);
   const date = istDate(ctx.now);
-  const filter = activeSameDayFilter(patient._id, body.deptCode, date);
+  const s = await getSettings();
+  const missedBefore = new Date(ctx.now.getTime() - s.missedRejoinMinutes * MS_PER_MINUTE);
+  const filter = duplicateVisitFilter(patient._id, body.deptCode, date, missedBefore);
   const existing = await Visit.findOne(filter).sort({ _id: 1 }).lean<LeanVisit>();
   if (existing) throw duplicateError(existing);
 
   const tags: (typeof VISIT_TAGS)[number][] = [];
   if (body.followUp) tags.push('FOLLOW_UP');
-  if (body.triageResult.confidence === 'LOW') tags.push('NURSE_CHECK'); // E11 (approved)
+  if (triageResult.confidence === 'LOW') tags.push('NURSE_CHECK'); // E11, verified confidence
 
   const triage: TriageInput = {
-    ...body.triageResult,
-    changedByStaff: body.finalBand !== body.triageResult.suggestedBand,
+    ...triageResult,
+    changedByStaff: body.finalBand !== triageResult.suggestedBand,
     ...(body.changeReason ? { changeReason: body.changeReason } : {}),
   } as TriageInput;
 
@@ -132,9 +162,8 @@ export async function registerPatientVisit(
     throw duplicateError(first);
   }
 
-  const [dept, s, wait] = await Promise.all([
+  const [dept, wait] = await Promise.all([
     Department.findOne({ code: body.deptCode }).lean(),
-    getSettings(),
     getWaitEstimate(visit._id, ctx.now),
   ]);
   return {
@@ -159,11 +188,11 @@ export async function registerEmergency(
   ctx: TransitionCtx,
   body: EmergencyBody,
 ): Promise<LeanVisit> {
-  await checkTriage(body);
+  const triageResult = await checkTriage(body);
   const patient = await findOrCreatePatient(body.patient);
   return redirectToEmergency(ctx, {
     patientId: patient._id,
     deptCode: body.deptCode,
-    triage: { ...body.triageResult, changedByStaff: false } as TriageInput,
+    triage: { ...triageResult, changedByStaff: false } as TriageInput,
   });
 }

@@ -30,6 +30,7 @@ describe('toPublicVisitCard (§17.9, pure)', () => {
     visit,
     dept: { name: 'Neurology', nameHi: 'न्यूरोलॉजी' },
     wait: null,
+    almostTurnThreshold: 3,
     room: null,
     doctorName: null,
     tests: [
@@ -61,6 +62,23 @@ describe('toPublicVisitCard (§17.9, pure)', () => {
       status: 'TESTS_PENDING',
       dept: { code: 'N', name: 'Neurology' },
     });
+  });
+
+  it('almostTurn only when WAITING with ahead ≤ the threshold', () => {
+    expect(card.almostTurn).toBe(false);
+    const waiting = { ...visit, status: 'WAITING' } as LeanVisit;
+    const estimate = { minMinutes: 0, maxMinutes: 5 } as never;
+    const make = (ahead: number) =>
+      toPublicVisitCard({
+        visit: waiting,
+        dept: null,
+        wait: { ahead, estimate },
+        almostTurnThreshold: 3,
+        room: null,
+        doctorName: null,
+        tests: [],
+      }).almostTurn;
+    expect([0, 3, 4].map(make)).toEqual([true, true, false]);
   });
 
   it('lists tests with locations (§9.2) and a time-ordered timeline', () => {

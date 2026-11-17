@@ -1,8 +1,10 @@
 // Prompt 4 (approved): the Staff Desk sends back the preview's triageResult with the
 // registration. The server re-runs the keyword + rules pipeline WITHOUT the LLM
 // (fast, deterministic) and refuses a result that is weaker than what the rules
-// alone give, so a client can't lower the suggestion or drop a red flag. The LLM can
-// only ADD symptoms and red flags (§8.4), so a genuine result always passes.
+// alone give, so a client can't lower the suggestion or drop a red flag or symptom.
+// The LLM can only ADD symptoms and red flags (§8.4), so a genuine result always passes.
+// Without the LLM (SKIPPED / FAILED) confidence must be the rules-only value, and the
+// stored reasons are always rebuilt here, never taken from the client.
 import { z } from 'zod';
 import { BANDS, CONFIDENCES, LLM_STATUSES, type Band } from '../../models/enums.js';
 import { runTriage } from './triageService.js';
@@ -34,7 +36,12 @@ export function isLowerBand(a: Band, b: Band): boolean {
   return BAND_RANK[a] < BAND_RANK[b];
 }
 
-export type TriageMismatch = 'INPUT_MISMATCH' | 'MISSING_RED_FLAG' | 'SUGGESTION_TOO_LOW';
+export type TriageMismatch =
+  | 'INPUT_MISMATCH'
+  | 'MISSING_RED_FLAG'
+  | 'MISSING_SYMPTOM'
+  | 'SUGGESTION_TOO_LOW'
+  | 'CONFIDENCE_MISMATCH';
 
 /** Pure comparison of a client result against the rules-only result for the same input. */
 export function compareWithRulesOnly(
@@ -55,15 +62,37 @@ export function compareWithRulesOnly(
     return 'INPUT_MISMATCH';
   }
   if (rulesOnly.redFlags.some((f) => !result.redFlags.includes(f))) return 'MISSING_RED_FLAG';
+  if (rulesOnly.symptoms.some((k) => !result.symptoms.includes(k))) return 'MISSING_SYMPTOM';
   if (isLowerBand(result.suggestedBand, rulesOnly.suggestedBand)) return 'SUGGESTION_TOO_LOW';
+  // SKIPPED and FAILED take the same §8.8 branch, so the rules-only run is the reference.
+  if (result.llmStatus !== 'OK' && result.confidence !== rulesOnly.confidence) {
+    return 'CONFIDENCE_MISMATCH';
+  }
   return null;
 }
 
-/** Runs the rules-only pipeline (no LLM, no DB) and compares. */
+/**
+ * The result that is stored: the client's (checked) fields, with `reasons` rebuilt
+ * from the rules-only run. Prompt 9 adds reasons for approved LLM-added symptoms.
+ */
+export function verifiedResult(
+  result: TriageResultBody,
+  rulesOnly: TriageResult,
+): TriageResultBody {
+  return { ...result, reasons: [...rulesOnly.reasons] };
+}
+
+export type TriageVerification =
+  { ok: true; result: TriageResultBody } | { ok: false; mismatch: TriageMismatch };
+
+/** Runs the rules-only pipeline (no LLM, no DB), compares, and rebuilds the reasons. */
 export async function verifyTriageResult(
   input: TriageInputBody,
   result: TriageResultBody,
-): Promise<TriageMismatch | null> {
+): Promise<TriageVerification> {
   const rulesOnly = await runTriage(input); // no extractor → LLM SKIPPED, Settings not read
-  return compareWithRulesOnly(input, result, rulesOnly);
+  const mismatch = compareWithRulesOnly(input, result, rulesOnly);
+  return mismatch
+    ? { ok: false, mismatch }
+    : { ok: true, result: verifiedResult(result, rulesOnly) };
 }

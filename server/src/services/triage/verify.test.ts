@@ -4,6 +4,7 @@ import {
   compareWithRulesOnly,
   isLowerBand,
   triageResultSchema,
+  verifiedResult,
   verifyTriageResult,
 } from './verify.js';
 import type { TriageInputBody } from './schema.js';
@@ -26,7 +27,7 @@ describe('verifyTriageResult (rules-only floor)', () => {
   it('accepts the genuine preview result', async () => {
     for (const input of [chest, fever]) {
       const result = triageResultSchema.parse(await runTriage(input));
-      expect(await verifyTriageResult(input, result)).toBeNull();
+      expect(await verifyTriageResult(input, result)).toMatchObject({ ok: true });
     }
   });
 
@@ -66,7 +67,51 @@ describe('verifyTriageResult (rules-only floor)', () => {
       chips: ['COUGH', 'FEVER'],
       freeText: '  bukhar ',
     });
-    expect(await verifyTriageResult(input, result)).toBeNull();
+    expect(await verifyTriageResult(input, result)).toMatchObject({ ok: true });
+  });
+
+  it('rejects a dropped rules-only symptom', async () => {
+    const input: TriageInputBody = { ...fever, freeText: 'khansi bhi hai' };
+    const rulesOnly = await runTriage(input);
+    expect(rulesOnly.symptoms).toEqual(['FEVER', 'COUGH']);
+    const ok = triageResultSchema.parse(rulesOnly);
+    expect(compareWithRulesOnly(input, { ...ok, symptoms: ['FEVER'] }, rulesOnly)).toBe(
+      'MISSING_SYMPTOM',
+    );
+    // Extra symptoms (what an LLM may add) are fine.
+    expect(
+      compareWithRulesOnly(input, { ...ok, symptoms: ['FEVER', 'COUGH', 'HEADACHE'] }, rulesOnly),
+    ).toBeNull();
+  });
+
+  it('without the LLM (SKIPPED / FAILED) confidence must equal the rules-only value', async () => {
+    const other: TriageInputBody = { ...fever, chips: ['OTHER'] };
+    const rulesOnly = await runTriage(other);
+    expect(rulesOnly.confidence).toBe('LOW');
+    const ok = triageResultSchema.parse(rulesOnly);
+    for (const llmStatus of ['SKIPPED', 'FAILED'] as const) {
+      expect(compareWithRulesOnly(other, { ...ok, llmStatus }, rulesOnly)).toBeNull();
+      for (const confidence of ['HIGH', 'MEDIUM'] as const) {
+        expect(compareWithRulesOnly(other, { ...ok, llmStatus, confidence }, rulesOnly)).toBe(
+          'CONFIDENCE_MISMATCH',
+        );
+      }
+    }
+    // HIGH → LOW is refused too (it would add a NURSE_CHECK the rules didn't ask for).
+    const feverOnly = await runTriage(fever);
+    const high = triageResultSchema.parse(feverOnly);
+    expect(compareWithRulesOnly(fever, { ...high, confidence: 'LOW' }, feverOnly)).toBe(
+      'CONFIDENCE_MISMATCH',
+    );
+  });
+
+  it('reasons are rebuilt from the rules-only run, never taken from the client', async () => {
+    const rulesOnly = await runTriage(chest);
+    const sent = triageResultSchema.parse({ ...rulesOnly, reasons: ['Doctor said so'] });
+    expect(verifiedResult(sent, rulesOnly).reasons).toEqual(rulesOnly.reasons);
+    const v = await verifyTriageResult(chest, sent);
+    expect(v).toEqual({ ok: true, result: { ...sent, reasons: rulesOnly.reasons } });
+    expect(rulesOnly.reasons.length).toBeGreaterThan(0);
   });
 
   it('isLowerBand', () => {

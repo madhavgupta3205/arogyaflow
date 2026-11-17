@@ -17,6 +17,8 @@
 
 - **Prompt 5a — design system, client only (2026-11-17):** arogya-ui tokens in `client/src/index.css` (brand `#0F766E`; band, lane, feedback, red-flag, 8 status tones and TV colours; px type scale; 4 px spacing; radius capped at 8 px; one overlay shadow; 150 ms motion plus the CALLED pulse). Fonts are bundled from @fontsource (Plex Sans, Devanagari, Mono 400/600), so they work offline. Restyled primitives in `components/ui/` (button, input/textarea, label, field, select, checkbox, table with skeleton/empty/error rows, dialog, toast, skeleton). Domain components: `BandChip`, `LaneChip`, `StatusChip` (visit, test, doctor), `AiTag` (`components/chips.tsx`), `RedFlagBanner`. Shells: `AppShell` (220 px nav, 52 px top bar) + `SplitPane`, and `PublicShell` (mobile with a language toggle; TV on a 1920×1080 stage scaled to fit). Dev-only routes `/dev/styleguide`, `/dev/styleguide/public` and `/dev/styleguide/tv` (left out of production builds). `npm run shots -w client -- <routes>` (Playwright) saves full-page PNGs at 1366×768, 390×844 and 1920×1080 to `client/.shots/` (gitignored) and flags page overflow and console errors. Client Vitest: 30 tests (format helpers; enums match the server; every status has a label, a tone and its tokens). Root `npm test` now runs server and client.
 
+- **Prompt 4 review fixes (2026-11-18):** (1) Uploads and cancels on a visit that is not TESTS_PENDING → 409 `VISIT_NOT_OPEN`; T13 (housekeeping and the E15 check-in path) cancels the visit's still-ORDERED tests with "Review expired" and emits `tests:changed`. (2) E1 ignores a MISSED visit past `missedRejoinMinutes`, so E14 re-registration works before housekeeping runs T7. (3) The server checks the client's triageResult against a rules-only run: no rules symptom may be dropped, and with `llmStatus` SKIPPED/FAILED the confidence must match. Reasons are always rebuilt on the server, and NURSE_CHECK uses the checked confidence. (4) T16 `visit:changed` also goes to the `doctor:{id}` room of the doctor who called the patient. (5) `errorHandler`: 413 `PAYLOAD_TOO_LARGE`, and any other 4xx error in the §17 shape (code from the HTTP status text; the message only when `expose`). (6) E1 also blocks while the patient has a same-dept REVIEW-lane visit that is WAITING/CALLED/IN_CONSULT, whatever its `date`. (7) The public card has `almostTurn` (WAITING and `ahead ≤ almostTurnThreshold`). 481 server tests (15 new) + 30 client.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -99,8 +101,6 @@
 - Room `mapX/mapY` are placeholder grid values.
 - Not in this phase: §24 symptom templates (Prompt 13), fusion demo uploads and the §9.5 MRI+PET fusion trigger (Prompt 10), `/stats/today` payload and `/demo/*` (Prompt 13), `/public/rules` (Prompt 7).
 - Review check-in (T12) clears `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration drops out of the NEW-lane §7.7 average once it is reviewed (accepted for v0.1).
-- The public card has no "almost your turn" flag; the patient page (Prompt 7) can compare `ahead` with `almostTurnThreshold`, but `/settings` needs a login, so Prompt 7 may need to add that number to the card.
-- E1 checks visits by `date`. A REVIEW visit checked in today keeps its original `date`, so it doesn't block a new same-dept registration today.
 - The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
 - `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
 - The server now needs local Mongo running (`brew services start mongodb-community`).
@@ -108,6 +108,9 @@
 - AppShell targets ≥ 1366 px. Below 768 px the nav collapses to icons (no overflow), but staff screens aren't designed for phones.
 - No 80 mm slip styles yet beyond the base `@media print` rule (black on white); the slip is a later prompt.
 - Table headers use weight 500, but Devanagari 500 isn't loaded (staff screens are English only).
+- With `llmStatus: OK` the server can't re-derive confidence (the LLM isn't re-run), so it accepts the client's value; and stored reasons cover only what the rules alone found. Prompt 9 should re-check both against the approved LLM additions.
+- E1 doesn't block on a REVIEW-lane visit that is MISSED inside its rejoin window if that visit is dated an earlier day (item 6 lists WAITING/CALLED/IN_CONSULT only). Staff should use Rejoin there.
+- If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
 
 ## Next step
 - Review Prompt 5a (screenshots: `npm run shots -w client -- /dev/styleguide /dev/styleguide/public /dev/styleguide/tv`), then build the feature screens on these parts (Login and Staff Desk first).

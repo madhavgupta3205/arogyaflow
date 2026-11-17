@@ -74,8 +74,7 @@ export async function checkInReview(
     visit.reviewValidUntil &&
     visit.reviewValidUntil.getTime() < ctx.now.getTime()
   ) {
-    const expired = await applyTransition(visit, 'T13');
-    emitVisitAndQueue(expired);
+    await expireVisit(visit);
     throw new HttpError(409, 'REVIEW_EXPIRED', 'Review validity has passed; register as follow-up');
   }
 
@@ -122,6 +121,33 @@ export async function checkInReview(
   return updated;
 }
 
+/** Reason stored on test orders cancelled by T13 (E17 "or validity expires"). */
+export const REVIEW_EXPIRED_REASON = 'Review expired';
+
+/**
+ * T13 on one visit: COMPLETED / EXPIRED, then its still-ORDERED tests are cancelled
+ * (so the Diagnostics worklist drops them and no result can be uploaded). Emits
+ * visit:changed + queue:changed, and tests:changed if an order was cancelled.
+ */
+async function expireVisit(visit: LeanVisit): Promise<LeanVisit> {
+  const expired = await applyTransition(visit, 'T13');
+  emitVisitAndQueue(expired);
+  const cancelled = await TestOrder.updateMany(
+    { visitId: expired._id, status: 'ORDERED' },
+    { $set: { status: 'CANCELLED', cancelReason: REVIEW_EXPIRED_REASON } },
+  );
+  if (cancelled.modifiedCount > 0) {
+    emitEvent(
+      testsChanged({
+        visitId: expired._id.toString(),
+        publicId: expired.publicId,
+        doctorId: expired.preferredDoctorId,
+      }),
+    );
+  }
+  return expired;
+}
+
 /** T13 (system) — TESTS_PENDING / REPORTS_READY past `reviewValidUntil` → COMPLETED / EXPIRED. */
 export async function expireReviews(ctx: SystemCtx): Promise<number> {
   const due = await Visit.find({
@@ -130,11 +156,8 @@ export async function expireReviews(ctx: SystemCtx): Promise<number> {
   }).lean<LeanVisit[]>();
   let n = 0;
   for (const v of due) {
-    const updated = await applyTransition(v, 'T13').catch(() => null);
-    if (updated) {
-      n++;
-      emitVisitAndQueue(updated);
-    }
+    const updated = await expireVisit(v).catch(() => null); // raced: already handled
+    if (updated) n++;
   }
   return n;
 }

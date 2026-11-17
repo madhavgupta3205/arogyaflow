@@ -2,6 +2,7 @@ import type { Types } from 'mongoose';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AuditLog } from '../models/AuditLog.js';
 import { Roster } from '../models/Roster.js';
+import { Settings } from '../models/Settings.js';
 import { Visit } from '../models/Visit.js';
 import {
   DATE,
@@ -137,6 +138,7 @@ describe("public visit: only that visit's status card ('ownLink')", () => {
         'status',
         'outcome',
         'ahead',
+        'almostTurn',
         'estimate',
         'room',
         'doctorName',
@@ -149,6 +151,7 @@ describe("public visit: only that visit's status card ('ownLink')", () => {
       token: 'M-001',
       status: 'WAITING',
       ahead: 0,
+      almostTurn: true,
       dept: { code: 'M' },
     });
     const raw = JSON.stringify(r.body);
@@ -164,6 +167,21 @@ describe("public visit: only that visit's status card ('ownLink')", () => {
     ]) {
       expect(raw).not.toContain(secret);
     }
+  });
+
+  it('almostTurn: ahead ≤ Settings almostTurnThreshold, only while WAITING (§11.5)', async () => {
+    const publicIds: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      const reg = await registerViaApi(h.tokens.staff, { phone: `98111200${10 + i}` });
+      publicIds.push(reg.body.visit.publicId);
+    }
+    const card = async (i: number) => (await get(`/public/visit/${publicIds[i]}`)).body;
+    expect(await card(3)).toMatchObject({ ahead: 3, almostTurn: true });
+    expect(await card(4)).toMatchObject({ ahead: 4, almostTurn: false });
+    await Settings.updateOne({ _id: 'global' }, { $set: { almostTurnThreshold: 4 } });
+    expect(await card(4)).toMatchObject({ ahead: 4, almostTurn: true });
+    await post('/queues/next', h.tokens.m1);
+    expect(await card(0)).toMatchObject({ status: 'CALLED', ahead: null, almostTurn: false });
   });
 
   it('shows the room and doctor once called', async () => {

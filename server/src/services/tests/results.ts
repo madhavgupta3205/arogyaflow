@@ -21,6 +21,11 @@ async function loadOpenOrder(orderId: string) {
       `This test is already ${order.status.toLowerCase()}`,
     );
   }
+  // A visit that expired (T13), was closed or was reviewed no longer takes results.
+  const visit = await loadVisit(order.visitId);
+  if (visit.status !== 'TESTS_PENDING') {
+    throw new HttpError(409, 'VISIT_NOT_OPEN', 'This visit is no longer waiting for tests');
+  }
   return order;
 }
 
