@@ -4,6 +4,8 @@ import { authenticate, requirePermission, requireRole } from '../auth/middleware
 import { can } from '../auth/permissions.js';
 import { now } from '../lib/clock.js';
 import { BANDS, DEPT_CODES } from '../models/enums.js';
+import { buildSlip } from '../services/registration/slip.js';
+import { listEmergencyHandoff } from '../services/registration/handoff.js';
 import {
   emergencyBodySchema,
   registerBodySchema,
@@ -66,6 +68,15 @@ visitsRouter.post(
   async (req, res) => {
     const body = emergencyBodySchema.parse(req.body);
     res.status(201).json({ visit: await registerEmergency(ctxOf(req), body) });
+  },
+);
+
+// §11.2 Emergency handoff panel (§17 addition, Prompt 5b). Before /visits/:id.
+visitsRouter.get(
+  '/visits/emergency/today',
+  ...requirePermission('registerPatient'),
+  async (_req, res) => {
+    res.json({ items: await listEmergencyHandoff(now()) });
   },
 );
 
@@ -161,6 +172,9 @@ visitsRouter.post(
   '/visits/:id/check-in',
   ...requirePermission('checkInReview'),
   async (req, res) => {
-    res.json({ visit: await checkInReview(ctxOf(req), idParam(req)) });
+    const ctx = ctxOf(req);
+    const visit = await checkInReview(ctx, idParam(req));
+    // §17 addition (Prompt 5b): the review slip (§11.2c "prints slip").
+    res.json({ visit, slip: await buildSlip(visit, ctx.now) });
   },
 );

@@ -3,17 +3,16 @@ import { z } from 'zod';
 import { istDate } from '../../lib/date.js';
 import { HttpError } from '../../lib/errors.js';
 import { AuditLog } from '../../models/AuditLog.js';
-import { Department } from '../../models/Department.js';
 import { DEPT_CODES, BANDS, type DeptCode, VISIT_TAGS } from '../../models/enums.js';
 import { getSettings } from '../../models/Settings.js';
 import { Visit } from '../../models/Visit.js';
-import { getWaitEstimate, type LeanVisit } from '../queue/queries.js';
+import type { LeanVisit } from '../queue/queries.js';
 import { MS_PER_MINUTE } from '../queue/types.js';
-import type { WaitEstimate } from '../queue/estimateWait.js';
 import { triageInputSchema } from '../triage/schema.js';
 import { triageResultSchema, verifyTriageResult } from '../triage/verify.js';
 import { findOrCreatePatient, patientBodySchema } from '../patients/index.js';
 import type { TransitionCtx } from '../visits/common.js';
+import { buildSlip, type Slip } from './slip.js';
 import { redirectToEmergency, registerVisit, type TriageInput } from '../visits/register.js';
 
 const reason = z.string().trim().min(1).max(500);
@@ -102,20 +101,6 @@ function duplicateError(v: LeanVisit): HttpError {
   );
 }
 
-export interface Slip {
-  token: string;
-  deptCode: DeptCode;
-  deptName: string;
-  deptNameHi: string;
-  lane: 'NEW';
-  issuedAt: Date;
-  publicId: string;
-  /** §12.2 patient link path; the client prefixes its host. */
-  patientPath: string;
-  estimate: WaitEstimate | null;
-  maxWaitMinutes: number;
-}
-
 /**
  * §17.3 POST /visits: verify triage, find/create the patient, block E1 duplicates
  * (see `duplicateVisitFilter`),
@@ -164,25 +149,7 @@ export async function registerPatientVisit(
     throw duplicateError(first);
   }
 
-  const [dept, wait] = await Promise.all([
-    Department.findOne({ code: body.deptCode }).lean(),
-    getWaitEstimate(visit._id, ctx.now),
-  ]);
-  return {
-    visit,
-    slip: {
-      token: visit.token ?? '',
-      deptCode: body.deptCode,
-      deptName: dept?.name ?? body.deptCode,
-      deptNameHi: dept?.nameHi ?? body.deptCode,
-      lane: 'NEW',
-      issuedAt: visit.arrivalAt,
-      publicId: visit.publicId,
-      patientPath: `/p/${visit.publicId}`,
-      estimate: wait?.estimate ?? null,
-      maxWaitMinutes: s.maxWaitMinutes,
-    },
-  };
+  return { visit, slip: await buildSlip(visit, ctx.now) };
 }
 
 /** §17.3 POST /visits/emergency → T2 (COMPLETED / EMERGENCY). */
@@ -198,3 +165,5 @@ export async function registerEmergency(
     triage: { ...triageResult, changedByStaff: false } as TriageInput,
   });
 }
+
+export { buildSlip, type Slip } from './slip.js';

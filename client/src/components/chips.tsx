@@ -4,12 +4,15 @@ import {
   LANE_LABELS,
   statusMeta,
   type Band,
+  type Confidence,
   type Lane,
+  type RowTag,
   type StatusFor,
   type StatusKind,
   type StatusTone,
 } from '@/lib/domain';
 import { cn } from '@/lib/utils';
+import en from '@/i18n/en.json';
 
 // arogya-ui §4: band and lane chips are small, rounded-md, 11 px uppercase
 // semibold, letter-spaced. Colour is never the only signal: every chip has text.
@@ -119,10 +122,7 @@ export function StatusChip<K extends StatusKind>({
 }
 
 // arogya-ui §4: AI output gets a small neutral tag in slate. No sparkles, no brand colour.
-const AI_LABELS = {
-  suggestion: 'AI suggestion',
-  verify: 'AI · verify',
-} as const;
+const AI_LABELS = en.ai;
 
 export function AiTag({
   variant = 'suggestion',
@@ -138,6 +138,62 @@ export function AiTag({
       {...props}
     >
       {AI_LABELS[variant]}
+    </span>
+  );
+}
+
+// Prompt 5b. Row tags (§11.2b: Follow-up / Referral / Rejoined / Capped / Nurse check).
+// Status-chip shape (sentence case, 1 px border) so they read as facts, not bands.
+// Nurse check uses the warning tone (arogya-ui §2 "Warning / nurse check").
+const TAG_TONE: Record<RowTag, StatusTone> = {
+  FOLLOW_UP: 'neutral',
+  REFERRAL: 'ready',
+  REJOINED: 'neutral',
+  CAPPED: 'neutral',
+  NURSE_CHECK: 'attention',
+};
+
+export function TagChip({
+  tag,
+  className,
+  ...props
+}: { tag: RowTag } & React.ComponentProps<'span'>) {
+  const tone = TONE_CLASS[TAG_TONE[tag]];
+  return (
+    <span
+      data-tag={tag}
+      className={cn(
+        'inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-xs font-semibold whitespace-nowrap',
+        tone.chip,
+        className,
+      )}
+      {...props}
+    >
+      {en.domain.tag[tag]}
+    </span>
+  );
+}
+
+// §8.8 confidence: neutral slate like the AI tag; Low uses the warning tone because it
+// sends the patient for a nurse check (E11).
+export function ConfidenceBadge({
+  confidence,
+  className,
+  ...props
+}: { confidence: Confidence } & React.ComponentProps<'span'>) {
+  return (
+    <span
+      data-confidence={confidence}
+      className={cn(
+        'inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-xs font-semibold whitespace-nowrap',
+        confidence === 'LOW'
+          ? 'border-status-attention-border bg-warning-bg text-warning-fg'
+          : 'border-border bg-surface text-muted-foreground',
+        className,
+      )}
+      {...props}
+    >
+      {en.domain.confidence[confidence]}
     </span>
   );
 }

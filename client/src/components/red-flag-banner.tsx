@@ -2,20 +2,13 @@ import * as React from 'react';
 import { TriangleAlertIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import en from '@/i18n/en.json';
 
 // arogya-ui §4: full width, red-600 background, white text, the reasons listed,
 // two clear buttons. It is the only loud element in the app.
 // Labels are from PRD §8.9. "Keep in OPD" needs a reason before it can be confirmed.
 
-const RED_FLAG_LABELS = {
-  title: 'Red flag: possible emergency',
-  emergency: 'Sent to Emergency (E-1)',
-  keepInOpd: 'Not an emergency — keep in OPD',
-  reasonLabel: 'Reason for keeping in OPD',
-  reasonHelper: 'Required. Saved in the audit log.',
-  confirm: 'Keep in OPD',
-  cancel: 'Cancel',
-} as const;
+const RED_FLAG_LABELS = { ...en.redFlag, cancel: en.common.cancel };
 
 interface RedFlagBannerProps {
   reasons: string[];

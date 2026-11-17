@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Toast as ToastPrimitive } from 'radix-ui';
 import { XIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import en from '@/i18n/en.json';
 
 // Radix Toast (from the installed radix-ui package) with a tiny module store.
 // Usage: mount <Toaster /> once, then call toast({ title, description, tone }).
@@ -70,7 +71,7 @@ export function toastSurfaceClass(tone: ToastTone): string {
 export function Toaster() {
   const list = React.useSyncExternalStore(subscribe, () => items);
   return (
-    <ToastPrimitive.Provider swipeDirection="right" label="Notification">
+    <ToastPrimitive.Provider swipeDirection="right" label={en.common.notification}>
       {list.map((t) => (
         <ToastPrimitive.Root
           key={t.id}
@@ -90,7 +91,7 @@ export function Toaster() {
             </ToastPrimitive.Description>
           ) : null}
           <ToastPrimitive.Close
-            aria-label="Dismiss"
+            aria-label={en.common.dismiss}
             className="absolute top-2.5 right-2.5 rounded-sm p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
           >
             <XIcon className="size-4" strokeWidth={1.75} />

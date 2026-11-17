@@ -1,7 +1,9 @@
 import type { Types } from 'mongoose';
 import { istDate } from '../../lib/date.js';
 import type { DeptCode } from '../../models/enums.js';
+import { Doctor } from '../../models/Doctor.js';
 import { Patient } from '../../models/Patient.js';
+import { Room } from '../../models/Room.js';
 import { getSettings } from '../../models/Settings.js';
 import {
   averageConsultMinutes,
@@ -11,6 +13,7 @@ import {
 } from './estimateWait.js';
 import { computeNewLaneOrder } from './newLane.js';
 import {
+  loadCalledAndInConsult,
   loadMissedList,
   loadNewLane,
   loadReviewLane,
@@ -67,15 +70,19 @@ function visitRow(v: LeanVisit, patients: Map<string, PatientInfo>) {
  */
 export async function buildQueueView(dept: DeptCode, now: Date) {
   const s = toQueueSettings(await getSettings());
-  const [news, reviews, missed, statuses, newDur, reviewDur] = await Promise.all([
+  const [news, reviews, missed, active, statuses, newDur, reviewDur] = await Promise.all([
     loadNewLane(dept),
     loadReviewLane(dept),
     loadMissedList(dept),
+    loadCalledAndInConsult(dept),
     rosterStatuses(istDate(now), dept),
     recentConsultDurations(dept, 'NEW'),
     recentConsultDurations(dept, 'REVIEW'),
   ]);
-  const ids: Types.ObjectId[] = [...news, ...reviews, ...missed].map((v) => v.patientId);
+  const calledVisits = active.filter((v) => v.status === 'CALLED');
+  const ids: Types.ObjectId[] = [...news, ...reviews, ...missed, ...calledVisits].map(
+    (v) => v.patientId,
+  );
   const patients = new Map(
     (await Patient.find({ _id: { $in: ids } }, { name: 1, age: 1, gender: 1 }).lean()).map((p) => [
       p._id.toString(),
@@ -110,15 +117,40 @@ export async function buildQueueView(dept: DeptCode, now: Date) {
     rejoinDeadline: v.rejoinDeadline,
   }));
 
+  // §17 addition (Prompt 5b): CALLED rows with their room, for the Staff Desk Queues
+  // page (§11.2b "CALLED → room"). STAFF/DOCTOR route only; never on public routes.
+  const [rooms, doctors] = await Promise.all([
+    Room.find({
+      code: { $in: calledVisits.flatMap((v) => (v.roomCode ? [v.roomCode] : [])) },
+    }).lean(),
+    Doctor.find({ _id: { $in: calledVisits.map((v) => v.doctorId).filter(Boolean) } }).lean(),
+  ]);
+  const roomName = new Map(rooms.map((r) => [r.code, r.name]));
+  const doctorName = new Map(doctors.map((d) => [d._id.toString(), d.name]));
+  const called = calledVisits
+    .sort((a, b) => (a.calledAt?.getTime() ?? 0) - (b.calledAt?.getTime() ?? 0))
+    .map((v) => ({
+      ...visitRow(v, patients),
+      calledAt: v.calledAt ?? null,
+      roomCode: v.roomCode ?? null,
+      roomName: (v.roomCode && roomName.get(v.roomCode)) ?? v.roomCode ?? null,
+      doctorName: (v.doctorId && doctorName.get(v.doctorId.toString())) ?? null,
+      waitMinutes: Math.max(0, Math.floor((now.getTime() - v.arrivalAt.getTime()) / 60_000)),
+    }));
+
   return {
     dept,
     newLane,
     reviewLane,
     missed: missedList,
+    called,
     counters: {
       newWaiting: newLane.length,
       reviewWaiting: reviewLane.length,
       missed: missedList.length,
+      called: called.length,
+      inConsult: active.length - called.length,
+      doctorsAvailable: [...statuses.values()].filter((st) => st === 'AVAILABLE').length,
       activeDoctors,
       paused: activeDoctors === 0, // §7.8 / E9
       avgConsultMinutes: { NEW: newAvg, REVIEW: reviewAvg },

@@ -4,7 +4,13 @@
 //
 // Starts its own Vite dev server, so nothing else needs to be running.
 // Saves full-page PNGs to client/.shots/<route>@<w>x<h>.png (gitignored).
-// Flags: --viewport  capture only the visible viewport instead of the full page.
+// Flags: --viewport        capture only the visible viewport instead of the full page.
+//        --size 1366x768    capture only this viewport size (repeatable).
+//        --login <email>    sign in first (password demo1234) through the API and keep the
+//                           JWT in localStorage, for pages behind login. Needs the API
+//                           server on :4000 (`npm run dev -w server`).
+//        --api fail|hang    force the error (HTTP 500) or loading (never answers) state
+//                           for every /api call except /api/auth (arogya-ui §6.4).
 // Run by Node's built-in TypeScript type stripping (Node ≥ 22.18).
 
 import { mkdir } from 'node:fs/promises';
@@ -24,8 +30,19 @@ const outDir = path.join(root, '.shots');
 
 const args = process.argv.slice(2);
 const viewportOnly = args.includes('--viewport');
-const routes = args.filter((a) => !a.startsWith('--'));
+const valueOf = (flag: string): string[] =>
+  args.flatMap((a, i) => (a === flag && args[i + 1] ? [args[i + 1] as string] : []));
+const loginEmail = valueOf('--login')[0];
+const sizes = valueOf('--size').map((s) => {
+  const [w, h] = s.split('x').map(Number);
+  if (!w || !h) throw new Error(`Bad --size ${s}; use e.g. 1366x768`);
+  return { width: w, height: h };
+});
+const apiMode = valueOf('--api')[0];
+const flagValues = new Set([...valueOf('--login'), ...valueOf('--size'), ...valueOf('--api')]);
+const routes = args.filter((a) => !a.startsWith('--') && !flagValues.has(a));
 if (routes.length === 0) routes.push('/dev/styleguide');
+const viewports = sizes.length ? sizes : VIEWPORTS;
 
 function slug(route: string): string {
   const s = route
@@ -47,19 +64,44 @@ await server.listen();
 const base = (server.resolvedUrls?.local[0] ?? 'http://localhost:5190/').replace(/\/$/, '');
 
 const browser = await chromium.launch();
+
+let token: string | null = null;
+if (loginEmail) {
+  const res = await fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: loginEmail, password: 'demo1234' }),
+  });
+  if (!res.ok) throw new Error(`Login as ${loginEmail} failed: ${res.status}`);
+  token = ((await res.json()) as { token: string }).token;
+}
 const saved: string[] = [];
 const problems: string[] = [];
 
 try {
   for (const route of routes) {
-    for (const viewport of VIEWPORTS) {
+    for (const viewport of viewports) {
       const page = await browser.newPage({ viewport, deviceScaleFactor: 1 });
+      if (token) {
+        await page.addInitScript((t) => window.localStorage.setItem('arogya.token', t), token);
+      }
+      if (apiMode === 'fail' || apiMode === 'hang') {
+        const isApi = (u: URL) =>
+          u.pathname.startsWith('/api/') && !u.pathname.startsWith('/api/auth/');
+        await page.route(isApi, (r) =>
+          apiMode === 'fail'
+            ? r.fulfill({ status: 500, json: { error: { code: 'TEST', message: 'Forced' } } })
+            : undefined,
+        );
+      }
       page.on('pageerror', (err) => problems.push(`${route} @${viewport.width}: ${err.message}`));
       page.on('console', (msg) => {
-        if (msg.type() === 'error') problems.push(`${route} @${viewport.width}: ${msg.text()}`);
+        if (msg.type() === 'error' && !apiMode)
+          problems.push(`${route} @${viewport.width}: ${msg.text()}`);
       });
 
-      await page.goto(base + route, { waitUntil: 'networkidle' });
+      await page.goto(base + route, { waitUntil: apiMode === 'hang' ? 'load' : 'networkidle' });
+      if (apiMode) await page.waitForTimeout(apiMode === 'fail' ? 8000 : 1000);
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
@@ -71,7 +113,11 @@ try {
       if (overflow > 0)
         problems.push(`${route} @${viewport.width}: page overflows by ${overflow}px`);
 
-      const file = path.join(outDir, `${slug(route)}@${viewport.width}x${viewport.height}.png`);
+      const suffix = apiMode ? `.${apiMode}` : '';
+      const file = path.join(
+        outDir,
+        `${slug(route)}${suffix}@${viewport.width}x${viewport.height}.png`,
+      );
       await page.screenshot({ path: file, fullPage: !viewportOnly, animations: 'disabled' });
       saved.push(path.relative(root, file));
       await page.close();

@@ -1,0 +1,73 @@
+// §17: base /api, Bearer JWT, errors as { error: { code, message, details? } }.
+import i18n from '@/i18n';
+import { getToken, setToken } from '@/lib/auth';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: Record<string, unknown>,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+type Listener = () => void;
+const unauthorizedListeners = new Set<Listener>();
+
+/** Called on any 401 from an authenticated request (session over). */
+export function onUnauthorized(l: Listener): () => void {
+  unauthorizedListeners.add(l);
+  return () => unauthorizedListeners.delete(l);
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init: { method?: string; body?: unknown; signal?: AbortSignal; auth?: boolean } = {},
+): Promise<T> {
+  const token = init.auth === false ? null : getToken();
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      method: init.method ?? 'GET',
+      headers: {
+        ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      ...(init.signal ? { signal: init.signal } : {}),
+    });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    throw new ApiError(0, 'NETWORK', i18n.t('errors.network', { lng: 'en' }));
+  }
+  const text = await res.text();
+  let data: unknown;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!res.ok) {
+    const e = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)
+      ?.error;
+    if (res.status === 401 && token) {
+      setToken(null);
+      for (const l of unauthorizedListeners) l();
+    }
+    throw new ApiError(
+      res.status,
+      e?.code ?? 'HTTP_ERROR',
+      e?.message ?? i18n.t('errors.unknown', { lng: 'en', status: res.status }),
+      (e?.details as Record<string, unknown> | undefined) ?? undefined,
+    );
+  }
+  return data as T;
+}
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  return i18n.t('errors.network', { lng: 'en' });
+}

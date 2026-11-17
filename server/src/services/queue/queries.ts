@@ -28,6 +28,13 @@ export function loadReviewLane(dept: DeptCode): Promise<LeanVisit[]> {
   return Visit.find({ deptCode: dept, status: 'WAITING', lane: 'REVIEW' }).lean<LeanVisit[]>();
 }
 
+/** CALLED and IN_CONSULT visits of a dept (Staff Desk counters and CALLED rows, §11.2b). */
+export function loadCalledAndInConsult(dept: DeptCode): Promise<LeanVisit[]> {
+  return Visit.find({ deptCode: dept, status: { $in: ['CALLED', 'IN_CONSULT'] } }).lean<
+    LeanVisit[]
+  >();
+}
+
 /** §7.4 Missed list: oldest miss first, with the rejoin deadline (time remaining). */
 export async function loadMissedList(
   dept: DeptCode,

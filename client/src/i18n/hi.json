@@ -1,6 +1,52 @@
 {
   "common": {
     "appName": "AROGYAflow",
-    "language": "भाषा"
+    "language": "भाषा",
+    "hospitalName": "आरोग्य ज़िला अस्पताल"
+  },
+  "chips": {
+    "FEVER": "बुखार",
+    "COUGH": "खाँसी",
+    "COLD_SORE_THROAT": "जुकाम/गले में खराश",
+    "CHEST_PAIN": "सीने में दर्द",
+    "BREATHLESSNESS": "साँस फूलना",
+    "HEADACHE": "सिरदर्द",
+    "DIZZINESS": "चक्कर आना",
+    "FAINTING": "बेहोशी/गश आना",
+    "SEIZURE": "दौरा/मिर्गी",
+    "WEAKNESS_ONE_SIDE": "एक तरफ़ कमज़ोरी",
+    "SLURRED_SPEECH": "बोलने में लड़खड़ाहट/मुँह टेढ़ा",
+    "NUMBNESS": "सुन्नपन/झुनझुनी",
+    "STOMACH_PAIN": "पेट दर्द",
+    "VOMITING": "उल्टी",
+    "DIARRHOEA": "दस्त",
+    "INJURY_FALL": "चोट/गिरना",
+    "HEAD_INJURY": "सिर में चोट",
+    "JOINT_PAIN": "जोड़ों में दर्द",
+    "BACK_PAIN": "कमर दर्द",
+    "SWELLING": "सूजन",
+    "SUSPECTED_FRACTURE": "हड्डी टूटने का शक",
+    "BLEEDING": "खून बहना",
+    "BURN": "जलना",
+    "SKIN_RASH": "त्वचा पर दाने/चकत्ते",
+    "URINARY": "पेशाब की समस्या",
+    "PREGNANCY": "गर्भावस्था संबंधी",
+    "POISONING": "ज़हर",
+    "ANIMAL_BITE": "जानवर/साँप का काटना",
+    "SELF_HARM": "खुद को नुकसान पहुँचाने के विचार",
+    "OTHER": "अन्य"
+  },
+  "slip": {
+    "laneLabel": {
+      "URGENT_CARE": "तत्काल देखभाल",
+      "GENERAL": "सामान्य",
+      "REPORTS_REVIEW": "रिपोर्ट दिखाना"
+    },
+    "estimateNext": "अगली बारी आपकी है",
+    "estimatePaused": "अभी कोई डॉक्टर उपलब्ध नहीं",
+    "estimateRange": "लगभग {{range}}",
+    "minutesRange": "{{low}}–{{high}} मिनट",
+    "minutes": "{{count}} मिनट",
+    "hindiLine": "टोकन {{token}} · {{dept}} · {{lane}} · प्रतीक्षा: {{estimate}}। अपने कमरे का नंबर टीवी स्क्रीन पर देखें। {{minutes}} मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा।"
   }
 }

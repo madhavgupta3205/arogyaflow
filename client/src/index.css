@@ -342,3 +342,24 @@
     box-shadow: none !important;
   }
 }
+
+/* §12.3 slip: when a slip is on the page, print only the slip, 80 mm wide. */
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 0;
+  }
+  body:has([data-print-slip]) * {
+    visibility: hidden;
+  }
+  body:has([data-print-slip]) [data-print-slip],
+  body:has([data-print-slip]) [data-print-slip] * {
+    visibility: visible;
+  }
+  body:has([data-print-slip]) [data-print-slip] {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border: 0 !important;
+  }
+}

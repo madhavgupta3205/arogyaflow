@@ -2,6 +2,7 @@ import * as React from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import en from '@/i18n/en.json';
 
 // arogya-ui §4 tables: sticky header, no zebra, row hover, 40 px rows, 13 px text,
 // right-aligned numbers. Every table renders real empty / loading / error rows.
@@ -104,7 +105,7 @@ function TableSkeletonRows({ rows = 5, columns }: { rows?: number; columns: numb
         </TableRow>
       ))}
       <tr className="sr-only">
-        <td>Loading</td>
+        <td>{en.common.loading}</td>
       </tr>
     </>
   );
@@ -133,7 +134,7 @@ function TableErrorRow({
   columns,
   message,
   onRetry,
-  retryLabel = 'Retry now',
+  retryLabel = en.common.retryNow,
 }: {
   columns: number;
   message: React.ReactNode;

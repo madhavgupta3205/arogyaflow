@@ -21,6 +21,15 @@
 
 - **Review fix follow-ups (2026-11-18):** (1) With `llmStatus` SKIPPED or FAILED, the triageResult must equal the rules-only run exactly (symptoms, red flags, suggestedBand, confidence), else 400 TRIAGE_MISMATCH; staff raise a band only through `finalBand` + `changeReason`. (2) E1 also blocks on a same-dept REVIEW-lane visit that is MISSED inside its rejoin window, whatever its `date`. (3) Whole repo run through Prettier in a separate commit. 484 server tests + 30 client.
 
+- **Prompt 5b — Login + Staff Desk (2026-11-18):** API client (`client/src/api/`, Bearer JWT, §17 errors, 401 → login). `useLiveUpdates` joins `staff` + `dept:M/O/N`, invalidates TanStack Query keys per §15 event (`lib/socket-invalidation.ts`) and refetches everything on reconnect. Login (§11.1) redirects by role; Doctor and Diagnostics are placeholders. Staff Desk (§11.2):
+  - **Register**: phone lookup with autofill, last visits, Follow-up auto-tick and the duplicate block with a link; §8.2 fields; the result card (§8.9) with red-flag banner, keep-in-OPD reason, band change + reason, Confirm; 80 mm slip with QR (§12.3); Emergency handoff panel.
+  - **Queues**: tabs, New + Review lanes with CALLED → room, tags, counters, Change band, View details.
+  - **Check-in**, **Missed** (countdown, Rejoin), **Roster**. Stats, Audit and Demo are placeholders.
+  - Keyboard flow per §11.2a. Every UI string is in `en.json` / `hi.json`, including the 5a components.
+  - New design-system parts, all in `/dev/styleguide`: TagChip, ConfidenceBadge, BandSelector, ChoiceGroup, ReasonPicker, SymptomChipPicker, Tabs, CollapsiblePanel, Countdown, Notice / page states, QrCode, Slip.
+  - Server: the §17 additions below. `npm run e2e -w client` (Playwright, 3 tests, reseeds first). `npm run shots` gained `--login`, `--size` and `--api fail|hang`.
+  - Tests: 493 server (9 new), 71 client (41 new).
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -92,6 +101,24 @@
   - Fixed a scaffold bug: client `build` ran `tsc -b`, which wrote `.js`/`.d.ts` next to the sources. It is now `tsc -b --noEmit && vite build`. Client tests have their own `tsconfig.test.json` (Node types), kept out of the browser tsconfig.
   - Playwright 1.65 needs Chromium build 1255 (`npx playwright install chromium`, done once on this Mac).
 
+- **§17 additions (Prompt 5b, approved 2026-11-18).** All STAFF/DOCTOR-only; public routes and public socket payloads gain no personal data (regression test in `routes/staffDesk.test.ts`):
+  - `GET /queues/:dept`: `called[]` (CALLED visits with `calledAt`, `roomCode`, `roomName`, `doctorName`, `waitMinutes`). Counters gain `called`, `inConsult` and `doctorsAvailable` (roster AVAILABLE).
+  - `GET /roster/today`: `currentToken` and `currentStatus` (the doctor's CALLED/IN_CONSULT visit).
+  - `GET /visits/search`: each result has `tests[]` (`testKey`, `status`, `locationCode`) and `preferredDoctorName`. COMPLETED/`EXPIRED` visits with `reviewValidUntil` within `followUpLookbackDays` are also returned.
+  - `POST /visits/:id/check-in`: returns `{ visit, slip }`. The slip uses the registration shape with `lane: 'REVIEW'`, the review token and estimate, `preferredDoctorName` and `reviewReservedUntil` (one `buildSlip` in `services/registration/slip.ts`).
+  - **New `GET /visits/emergency/today`** (STAFF, `registerPatient`): `{ items: [{ visitId, at, patient{name,age,gender}, deptCode, redFlags, staffName }] }`, oldest first. `staffName` comes from the REDIRECT_EMERGENCY audit entry.
+- Prompt 5b answers:
+  - Slip lane label: URGENT → "Urgent care", PRIORITY/ROUTINE → "General", review → "Reports review" (§13 F1/F2). Band, symptoms and patient details are never printed. Hospital name "AROGYA District Hospital" (§3).
+  - The duplicate warning applies only while the Name field matches the looked-up patient: another name on the same phone is a family member, as in the server's phone + name rule. The server's 409 is the backstop.
+  - Follow-up is auto-ticked (completed visit in that dept within `followUpLookbackDays`) until staff toggle it.
+  - Gender, department, duration and severity are button radio groups (ChoiceGroup), and the 30 chips are one Tab stop (arrows move, Space toggles). Enter anywhere in the form (the Follow-up checkbox included) = Run triage. Shift+Enter adds a newline in the free text. After triage, focus goes to Confirm (or to the red-flag banner). After Confirm, focus goes to Print.
+  - Selected chips and choices are neutral (slate ring + check), not teal; teal stays for primary actions (arogya-ui §2).
+  - Editing a triage input after a preview makes the result stale: Confirm is disabled until triage runs again (matches the server's TRIAGE_MISMATCH).
+  - Keep in OPD → band defaults to URGENT; a different final band also needs a §8.9 reason. Emergency redirect prints no slip.
+  - With `llmStatus` SKIPPED there is no summary and no note; FAILED shows "AI fallback used".
+  - JWT in localStorage `arogya.token`. Staff screens use a fixed-English `t` (`useStaffT`) whatever the language toggle says.
+  - Department codes in tables are in Plex Sans (in Plex Mono, "O" reads as zero).
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
@@ -108,13 +135,24 @@
 - The server now needs local Mongo running (`brew services start mongodb-community`).
 - The styleguide patient-page sample has draft Hindi (आपका टोकन, आपसे पहले, अनुमानित प्रतीक्षा, मिनट, अब आपकी बारी है, कृपया कमरा 101 में जाएँ।, and the loading/error lines). It is styleguide-only; please review before Prompt 7 moves these into `hi.json`.
 - AppShell targets ≥ 1366 px. Below 768 px the nav collapses to icons (no overflow), but staff screens aren't designed for phones.
-- No 80 mm slip styles yet beyond the base `@media print` rule (black on white); the slip is a later prompt.
 - Table headers use weight 500, but Devanagari 500 isn't loaded (staff screens are English only).
 - With `llmStatus: OK` the server can't re-derive confidence (the LLM isn't re-run), so it accepts the client's value; and stored reasons cover only what the rules alone found. Prompt 9 should re-check both against the approved LLM additions.
 - If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
+- At 1366 px the Queues page stacks New lane above Review lane: nine columns don't fit in half of 1098 px. They sit side by side from 1536 px (`2xl`). PRD §11.2b says "two columns"; please confirm the stacked layout is acceptable.
+- §8.2 "system may suggest" a department: **not covered**. The preview API has no suggestion.
+- The client duplicate check uses `activeVisitsToday`, which only covers visits dated today. A same-dept REVIEW visit checked in from an earlier date is still blocked, but only by the server's 409 on Confirm (the message is the same).
+- Playwright full-page screenshots show the fixed sidebar cut off at 768 px (a capture artifact); the real page is fine.
 
 ## Next step
-- Review Prompt 5a (screenshots: `npm run shots -w client -- /dev/styleguide /dev/styleguide/public /dev/styleguide/tv`), then build the feature screens on these parts (Login and Staff Desk first).
+- Review Prompt 5b: `npm run e2e -w client` (needs Mongo; reuses `npm run dev`), and screenshots with `npm run shots -w client -- --login staff1@arogya.demo --size 1366x768 /staff/register /staff/queues /staff/checkin /staff/missed /staff/roster`. Then the Doctor View (§11.3).
+
+## Review: Hindi drafts (Prompt 5b)
+Slip and hospital strings in `client/src/i18n/hi.json` are drafts; please review:
+- Hospital: आरोग्य ज़िला अस्पताल
+- Lane labels: तत्काल देखभाल (Urgent care) · सामान्य (General) · रिपोर्ट दिखाना (Reports review)
+- Estimates: अगली बारी आपकी है (you are next) · अभी कोई डॉक्टर उपलब्ध नहीं (paused) · {{low}}–{{high}} मिनट
+- Slip line: "टोकन {token} · {dept} · {lane} · प्रतीक्षा: {estimate}। अपने कमरे का नंबर टीवी स्क्रीन पर देखें। {minutes} मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा।"
+- Chip labels now also live in `hi.json` (same text as the Prompt 3 list below, sync-tested against `chips.ts`).
 
 ## Review: triage drafts (Prompt 3)
 Please review. The Hindi chip labels and every phrase not printed in PRD §8.5 are drafts (source: `server/src/services/triage/chips.ts`, `keywords.ts`). Romanised tokens also match their common spellings: mein/me/mai/main, nahi/nahin/nhi, saans/sans/saas/swas, pe/par, sir/sar, dard/darad, seene/sine, kamzori/kamjori, haath/hath. Devanagari is matched without nukta and with chandrabindu folded to anusvara (so ज़हर = जहर, साँस = सांस).

@@ -1,8 +1,21 @@
 import { lazy, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from '@/auth/auth-provider';
+import { HomeRedirect, RequireRole } from '@/auth/require-role';
+import LoginPage from '@/pages/login/login-page';
+import { RolePlaceholder } from '@/pages/placeholder-page';
+import StaffLayout from '@/pages/staff/staff-layout';
+import RegisterPage from '@/pages/staff/register/register-page';
+import QueuesPage from '@/pages/staff/queues/queues-page';
+import CheckinPage from '@/pages/staff/checkin/checkin-page';
+import MissedPage from '@/pages/staff/missed/missed-page';
+import RosterPage from '@/pages/staff/roster/roster-page';
+import StaffPlaceholder from '@/pages/staff/placeholders';
 
-const queryClient = new QueryClient();
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { refetchOnWindowFocus: true } },
+});
 
 // Dev-only styleguide routes; tree-shaken out of production builds.
 const Styleguide = import.meta.env.DEV ? lazy(() => import('./pages/dev/styleguide')) : null;
@@ -11,32 +24,47 @@ const StyleguidePublic = import.meta.env.DEV
   : null;
 const StyleguideTv = import.meta.env.DEV ? lazy(() => import('./pages/dev/styleguide-tv')) : null;
 
-// Placeholder only. Screens from PRD §11 are added in later steps.
-function Placeholder() {
-  return (
-    <main className="p-6">
-      <h1 className="text-title font-semibold">AROGYAflow</h1>
-      <p className="mt-1 text-muted-foreground">No screens yet.</p>
-    </main>
-  );
-}
-
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
-        <Suspense fallback={null}>
-          <Routes>
-            {Styleguide && StyleguidePublic && StyleguideTv ? (
-              <>
-                <Route path="/dev/styleguide" element={<Styleguide />} />
-                <Route path="/dev/styleguide/public" element={<StyleguidePublic />} />
-                <Route path="/dev/styleguide/tv" element={<StyleguideTv />} />
-              </>
-            ) : null}
-            <Route path="*" element={<Placeholder />} />
-          </Routes>
-        </Suspense>
+        <AuthProvider>
+          <Suspense fallback={null}>
+            <Routes>
+              {Styleguide && StyleguidePublic && StyleguideTv ? (
+                <>
+                  <Route path="/dev/styleguide" element={<Styleguide />} />
+                  <Route path="/dev/styleguide/public" element={<StyleguidePublic />} />
+                  <Route path="/dev/styleguide/tv" element={<StyleguideTv />} />
+                </>
+              ) : null}
+              <Route path="/login" element={<LoginPage />} />
+              <Route element={<RequireRole role="STAFF" />}>
+                <Route path="/staff" element={<StaffLayout />}>
+                  <Route index element={<Navigate to="register" replace />} />
+                  <Route path="register" element={<RegisterPage />} />
+                  <Route path="queues" element={<QueuesPage />} />
+                  <Route path="checkin" element={<CheckinPage />} />
+                  <Route path="missed" element={<MissedPage />} />
+                  <Route path="roster" element={<RosterPage />} />
+                  <Route path="stats" element={<StaffPlaceholder />} />
+                  <Route path="audit" element={<StaffPlaceholder />} />
+                  <Route path="demo" element={<StaffPlaceholder />} />
+                </Route>
+              </Route>
+              <Route element={<RequireRole role="DOCTOR" />}>
+                <Route path="/doctor" element={<RolePlaceholder titleKey="doctorTitle" />} />
+              </Route>
+              <Route element={<RequireRole role="TECHNICIAN" />}>
+                <Route
+                  path="/diagnostics"
+                  element={<RolePlaceholder titleKey="diagnosticsTitle" />}
+                />
+              </Route>
+              <Route path="*" element={<HomeRedirect />} />
+            </Routes>
+          </Suspense>
+        </AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>
   );

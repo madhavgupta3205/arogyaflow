@@ -99,3 +99,5 @@ export const HINDI_SAMPLES = {
     { en: 'Weakness on one side', hi: 'एक तरफ़ कमज़ोरी' },
   ],
 } as const;
+
+export const STAFF_SECTION = { id: 'staff-parts', label: 'Staff Desk parts' } as const;

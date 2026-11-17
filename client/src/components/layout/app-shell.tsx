@@ -2,6 +2,7 @@ import * as React from 'react';
 import { NavLink } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import en from '@/i18n/en.json';
 
 // arogya-ui §3: Staff Desk, Doctor View, Diagnostics (desktop ≥ 1366 px).
 // Left nav 220 px (text + small icon), fixed top bar 52 px, content uses full width.
@@ -28,12 +29,12 @@ export function AppShell({ title, nav, topBarEnd, navFooter, flush, children }: 
         <div className="flex h-[52px] shrink-0 items-center border-b border-border px-4">
           <span className="truncate text-base font-semibold">
             <span className="md:hidden" aria-hidden="true">
-              AF
+              {en.common.short}
             </span>
-            <span className="hidden md:inline">AROGYAflow</span>
+            <span className="hidden md:inline">{en.common.appName}</span>
           </span>
         </div>
-        <nav aria-label="Main" className="flex-1 overflow-y-auto py-2">
+        <nav aria-label={en.common.mainNav} className="flex-1 overflow-y-auto py-2">
           <ul className="flex flex-col">{nav}</ul>
         </nav>
         {navFooter ? (

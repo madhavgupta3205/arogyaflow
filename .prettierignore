@@ -4,3 +4,5 @@ package-lock.json
 datasets
 uploads
 *.md
+client/.shots
+client/.e2e-results

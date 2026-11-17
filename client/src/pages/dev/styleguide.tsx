@@ -13,6 +13,7 @@ import {
   TagIcon,
   TvIcon,
   TypeIcon,
+  UserPlusIcon,
 } from 'lucide-react';
 import { AppNavItem, AppShell, SplitPane } from '@/components/layout/app-shell';
 import { AiTag, BandChip, LaneChip, StatusChip } from '@/components/chips';
@@ -55,7 +56,8 @@ import { toast, toastSurfaceClass, Toaster } from '@/components/ui/toast';
 import { BANDS, DOCTOR_STATUSES, LANES, TEST_ORDER_STATUSES, VISIT_STATUSES } from '@/lib/domain';
 import { formatClock, formatMinutes, formatRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { HINDI_SAMPLES, SAMPLE_ROWS } from './sample-data';
+import { HINDI_SAMPLES, SAMPLE_ROWS, STAFF_SECTION } from './sample-data';
+import { StaffPartsSection } from './styleguide-staff';
 
 const SECTIONS = [
   { id: 'colours', label: 'Colours', icon: PaletteIcon },
@@ -67,6 +69,7 @@ const SECTIONS = [
   { id: 'tables', label: 'Tables', icon: TableIcon },
   { id: 'overlays', label: 'Dialog and toast', icon: LayersIcon },
   { id: 'split', label: 'Split pane', icon: ColumnsIcon },
+  { ...STAFF_SECTION, icon: UserPlusIcon },
 ] as const;
 
 export default function Styleguide() {
@@ -105,6 +108,7 @@ export default function Styleguide() {
         <RedFlagSection />
         <TablesSection />
         <OverlaysSection />
+        <StaffPartsSection Section={Section} Sub={Sub} />
       </div>
       <div className="mt-10 -mx-6 border-t border-border">
         <SplitSection />

@@ -25,17 +25,29 @@ export type RosterPatch = z.infer<typeof rosterPatchSchema>;
 /** §17.6 GET /roster/today, with doctor name, dept and room names. */
 export async function listTodayRoster(now: Date) {
   const rows = await Roster.find({ date: istDate(now) }).lean();
-  const [doctors, rooms] = await Promise.all([
-    Doctor.find({ _id: { $in: rows.map((r) => r.doctorId) } }).lean(),
+  const doctorIds = rows.map((r) => r.doctorId);
+  const [doctors, rooms, current] = await Promise.all([
+    Doctor.find({ _id: { $in: doctorIds } }).lean(),
     Room.find({ code: { $in: rows.map((r) => r.roomCode) } }).lean(),
+    // §17 addition (Prompt 5b): the doctor's current patient (§11.2e).
+    Visit.find(
+      { doctorId: { $in: doctorIds }, status: { $in: ['CALLED', 'IN_CONSULT'] } },
+      { doctorId: 1, status: 1, lane: 1, token: 1, reviewToken: 1 },
+    ).lean(),
   ]);
   const doc = new Map(doctors.map((d) => [d._id.toString(), d]));
   const room = new Map(rooms.map((r) => [r.code, r]));
+  const currentOf = new Map(current.map((v) => [v.doctorId!.toString(), v]));
   return rows
     .map((r) => {
       const d = doc.get(r.doctorId.toString());
       const rm = room.get(r.roomCode);
+      const cur = currentOf.get(r.doctorId.toString());
       return {
+        currentToken: cur
+          ? ((cur.lane === 'REVIEW' ? (cur.reviewToken ?? cur.token) : cur.token) ?? null)
+          : null,
+        currentStatus: cur?.status ?? null,
         id: r._id.toString(),
         date: r.date,
         doctorId: r.doctorId.toString(),

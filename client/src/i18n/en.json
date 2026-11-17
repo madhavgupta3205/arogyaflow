@@ -1,6 +1,439 @@
 {
   "common": {
     "appName": "AROGYAflow",
-    "language": "Language"
+    "language": "Language",
+    "hospitalName": "AROGYA District Hospital",
+    "close": "Close",
+    "cancel": "Cancel",
+    "retryNow": "Retry now",
+    "loading": "Loading",
+    "signOut": "Sign out",
+    "mainNav": "Main",
+    "minutes": "{{count}} min",
+    "yearsShort": "{{count}} y",
+    "dash": "–",
+    "optional": " (optional)",
+    "required": "Required",
+    "notification": "Notification",
+    "dismiss": "Dismiss",
+    "short": "AF"
+  },
+  "domain": {
+    "band": {
+      "URGENT": "Urgent",
+      "PRIORITY": "Priority",
+      "ROUTINE": "Routine"
+    },
+    "lane": {
+      "NEW": "New",
+      "REVIEW": "Review"
+    },
+    "visitStatus": {
+      "WAITING": "Waiting",
+      "CALLED": "Called",
+      "IN_CONSULT": "In consult",
+      "MISSED": "Missed",
+      "TESTS_PENDING": "Tests pending",
+      "REPORTS_READY": "Reports ready",
+      "COMPLETED": "Completed"
+    },
+    "testStatus": {
+      "ORDERED": "Ordered",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled"
+    },
+    "doctorStatus": {
+      "AVAILABLE": "Available",
+      "BUSY": "Busy",
+      "BREAK": "Break",
+      "OFF_DUTY": "Off duty"
+    },
+    "role": {
+      "STAFF": "Staff",
+      "DOCTOR": "Doctor",
+      "TECHNICIAN": "Technician"
+    },
+    "gender": {
+      "M": "Male",
+      "F": "Female",
+      "O": "Other"
+    },
+    "genderShort": {
+      "M": "M",
+      "F": "F",
+      "O": "O"
+    },
+    "dept": {
+      "M": "General Medicine",
+      "O": "Orthopaedics",
+      "N": "Neurology"
+    },
+    "tag": {
+      "FOLLOW_UP": "Follow-up",
+      "REFERRAL": "Referral",
+      "REJOINED": "Rejoined",
+      "NURSE_CHECK": "Nurse check",
+      "CAPPED": "Capped"
+    },
+    "confidence": {
+      "HIGH": "High confidence",
+      "MEDIUM": "Medium confidence",
+      "LOW": "Low confidence"
+    },
+    "duration": {
+      "<1 day": "Less than 1 day",
+      "1–3 days": "1–3 days",
+      "4–7 days": "4–7 days",
+      ">1 week": "More than 1 week"
+    },
+    "severity": {
+      "Mild": "Mild",
+      "Moderate": "Moderate",
+      "Severe": "Severe"
+    },
+    "changeReason": {
+      "OBSERVED": "Observed condition",
+      "CLARIFIED": "Patient clarified",
+      "CLINICAL": "Clinical judgement",
+      "OTHER": "Other"
+    },
+    "outcome": {
+      "TREATED": "Treated",
+      "REFERRED": "Referred",
+      "EMERGENCY": "Sent to Emergency",
+      "NO_SHOW": "No show",
+      "EXPIRED": "Review expired",
+      "NOT_SEEN_DAY_END": "Not seen by day end"
+    }
+  },
+  "chips": {
+    "FEVER": "Fever",
+    "COUGH": "Cough",
+    "COLD_SORE_THROAT": "Cold/Sore throat",
+    "CHEST_PAIN": "Chest pain",
+    "BREATHLESSNESS": "Breathlessness",
+    "HEADACHE": "Headache",
+    "DIZZINESS": "Dizziness",
+    "FAINTING": "Fainting",
+    "SEIZURE": "Seizure/Fits",
+    "WEAKNESS_ONE_SIDE": "Weakness one side",
+    "SLURRED_SPEECH": "Slurred speech/Face droop",
+    "NUMBNESS": "Numbness/Tingling",
+    "STOMACH_PAIN": "Stomach pain",
+    "VOMITING": "Vomiting",
+    "DIARRHOEA": "Diarrhoea",
+    "INJURY_FALL": "Injury/Fall",
+    "HEAD_INJURY": "Head injury",
+    "JOINT_PAIN": "Joint pain",
+    "BACK_PAIN": "Back pain",
+    "SWELLING": "Swelling",
+    "SUSPECTED_FRACTURE": "Suspected fracture",
+    "BLEEDING": "Bleeding",
+    "BURN": "Burn",
+    "SKIN_RASH": "Skin rash",
+    "URINARY": "Urinary problem",
+    "PREGNANCY": "Pregnancy-related",
+    "POISONING": "Poisoning",
+    "ANIMAL_BITE": "Animal/Snake bite",
+    "SELF_HARM": "Self-harm thoughts",
+    "OTHER": "Other"
+  },
+  "redFlag": {
+    "title": "Red flag: possible emergency",
+    "emergency": "Sent to Emergency (E-1)",
+    "keepInOpd": "Not an emergency — keep in OPD",
+    "reasonLabel": "Reason for keeping in OPD",
+    "reasonHelper": "Required. Saved in the audit log.",
+    "confirm": "Keep in OPD",
+    "keptTitle": "Kept in OPD",
+    "keptReason": "Reason: {{reason}}",
+    "undoKeep": "Change",
+    "keys": {
+      "CARDIAC": "Chest pain with warning signs",
+      "RESPIRATORY": "Severe breathing difficulty",
+      "STROKE": "Possible stroke signs",
+      "UNCONSCIOUS": "Unconscious / not responding",
+      "ACTIVE_SEIZURE": "Ongoing seizure",
+      "SEVERE_BLEEDING": "Severe bleeding",
+      "SEVERE_BURN": "Severe burn",
+      "PREGNANCY_DANGER": "Pregnancy with danger signs",
+      "POISONING": "Poisoning",
+      "BITE": "Animal / snake bite",
+      "HEAD_INJURY_SEVERE": "Head injury with severe signs",
+      "SELF_HARM": "Self-harm risk"
+    }
+  },
+  "ai": {
+    "suggestion": "AI suggestion",
+    "verify": "AI · verify"
+  },
+  "errors": {
+    "network": "Can't reach the server. Check the connection and try again.",
+    "unknown": "The server returned an error ({{status}}).",
+    "sessionExpired": "Your session has ended. Sign in again."
+  },
+  "login": {
+    "title": "Sign in",
+    "subtitle": "OPD workflow · staff, doctors and technicians",
+    "email": "Email",
+    "password": "Password",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "invalid": "Invalid email or password.",
+    "emailRequired": "Enter your email.",
+    "passwordRequired": "Enter your password."
+  },
+  "placeholder": {
+    "later": "Built in a later step.",
+    "doctorTitle": "Doctor View",
+    "diagnosticsTitle": "Diagnostics Desk"
+  },
+  "staff": {
+    "nav": {
+      "register": "Register",
+      "queues": "Queues",
+      "checkin": "Check-in",
+      "missed": "Missed",
+      "roster": "Roster",
+      "stats": "Stats",
+      "audit": "Audit",
+      "demo": "Demo"
+    },
+    "titles": {
+      "register": "Register patient",
+      "queues": "Queues",
+      "checkin": "Review check-in",
+      "missed": "Missed patients",
+      "roster": "Today's roster",
+      "stats": "Fairness stats",
+      "audit": "Audit log",
+      "demo": "Demo mode"
+    },
+    "live": {
+      "offline": "Live updates paused. Reconnecting…"
+    },
+    "register": {
+      "formLabel": "Patient and symptoms",
+      "phone": "Phone",
+      "phoneHelper": "10 digits. Finds returning patients.",
+      "phoneInvalid": "Enter a 10-digit phone number.",
+      "lookingUp": "Looking up…",
+      "lookupFailed": "Couldn't look up this phone. You can still register.",
+      "returning": "Returning patient: details filled in",
+      "newPatient": "No patient on this phone yet",
+      "lastVisits": "Last visits",
+      "noLastVisits": "No visits in the last {{days}} days",
+      "name": "Name",
+      "nameRequired": "Enter the patient's name.",
+      "age": "Age",
+      "ageInvalid": "Enter an age from 0 to 120.",
+      "gender": "Gender",
+      "genderRequired": "Choose a gender.",
+      "dept": "Department",
+      "deptPlaceholder": "Choose",
+      "deptRequired": "Choose a department.",
+      "chips": "Symptoms",
+      "chipsHelper": "Pick at least one symptom or type the complaint below.",
+      "symptomsRequired": "Pick a symptom or type the complaint.",
+      "freeText": "Complaint in the patient's words",
+      "freeTextHelper": "Any language. Shift+Enter for a new line.",
+      "freeTextCount": "{{count}}/500",
+      "duration": "Duration",
+      "durationRequired": "Choose how long.",
+      "severity": "Severity (patient's own)",
+      "severityRequired": "Choose a severity.",
+      "followUp": "Follow-up visit",
+      "followUpAuto": "Ticked: completed visit in this department in the last {{days}} days",
+      "runTriage": "Run triage",
+      "running": "Running triage…",
+      "clear": "Clear form",
+      "lateWarning": "Registration closes at {{time}}. Patients registered now may not be seen today.",
+      "duplicateTitle": "Already in queue: token {{token}}",
+      "duplicateBody": "This patient has an open visit in {{dept}} today. Don't register them again.",
+      "duplicateLink": "Open in Queues",
+      "triageFailed": "Couldn't run triage. The form is kept.",
+      "registerFailed": "Couldn't register the patient.",
+      "staleResult": "Inputs changed. Run triage again.",
+      "result": {
+        "heading": "Triage result",
+        "empty": "Fill in the form and press Enter or Run triage.",
+        "suggested": "Suggested band",
+        "reasons": "Why",
+        "noReasons": "No rule matched; routine by default.",
+        "summary": "Summary",
+        "fallback": "AI fallback used: the rules alone decided this result.",
+        "nurseCheck": "Low confidence: a nurse should check this patient.",
+        "finalBand": "Final band",
+        "suggestedMark": "Suggested",
+        "changeReason": "Reason for changing the band",
+        "confirm": "Confirm and issue token",
+        "confirming": "Issuing token…",
+        "time": "Took {{ms}} ms"
+      },
+      "emergencySent": "Sent to Emergency (E-1): {{name}}",
+      "emergencyFailed": "Couldn't record the Emergency handoff.",
+      "tokenIssued": "Token {{token}} issued",
+      "slipHeading": "Slip for token {{token}}",
+      "print": "Print slip",
+      "nextPatient": "Next patient",
+      "handoff": {
+        "title": "Emergency handoff",
+        "count": "{{count}} today",
+        "time": "Time",
+        "name": "Name",
+        "redFlags": "Red flags",
+        "staff": "Staff",
+        "dept": "Dept",
+        "empty": "No patients sent to Emergency today",
+        "error": "Couldn't load the handoff list. Retrying…"
+      }
+    },
+    "queues": {
+      "deptTabs": "Departments",
+      "counters": {
+        "waiting": "Waiting",
+        "called": "Called",
+        "inConsult": "In consult",
+        "doctorsAvailable": "Doctors available"
+      },
+      "paused": "No doctor available in {{dept}}. Calls and estimates are paused.",
+      "newLane": "New lane",
+      "reviewLane": "Review lane",
+      "col": {
+        "pos": "#",
+        "token": "Token",
+        "name": "Name",
+        "age": "Age",
+        "band": "Band",
+        "tags": "Tags",
+        "waited": "Waited",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "calledTo": "→ {{room}}",
+      "emptyNew": "No patients waiting in {{dept}}",
+      "emptyReview": "No reviews waiting in {{dept}}",
+      "error": "Couldn't load the queue. Retrying…",
+      "changeBand": "Change band",
+      "viewDetails": "View details",
+      "rowActions": "Actions for {{token}}",
+      "changeBandTitle": "Change band for {{token}}",
+      "changeBandDesc": "Current band: {{band}}. The reason is saved in the audit log.",
+      "newBand": "New band",
+      "save": "Save band",
+      "saving": "Saving…",
+      "bandChanged": "Band for {{token}} changed to {{band}}",
+      "bandFailed": "Couldn't change the band.",
+      "sameBand": "Pick a different band.",
+      "details": {
+        "title": "Token {{token}}",
+        "loading": "Loading details…",
+        "error": "Couldn't load this visit.",
+        "patient": "Patient",
+        "phone": "Phone",
+        "dept": "Department",
+        "lane": "Lane",
+        "status": "Status",
+        "band": "Band",
+        "suggested": "Suggested band",
+        "changedReason": "Band change reason",
+        "confidence": "Confidence",
+        "reasons": "Triage reasons",
+        "redFlags": "Red flags",
+        "symptoms": "Complaint",
+        "duration": "Duration",
+        "severity": "Severity",
+        "arrived": "Arrived",
+        "called": "Called",
+        "room": "Room",
+        "tests": "Tests",
+        "none": "None"
+      }
+    },
+    "checkin": {
+      "search": "Phone or token",
+      "searchHelper": "10-digit phone, or a token such as M-043.",
+      "searchButton": "Search",
+      "searchInvalid": "Enter a 10-digit phone or a token like M-043.",
+      "prompt": "Search by phone or token to find a patient whose reports are ready.",
+      "empty": "No open visits for {{q}}",
+      "error": "Couldn't search. Try again.",
+      "col": {
+        "token": "Token",
+        "name": "Name",
+        "dept": "Dept",
+        "status": "Status",
+        "tests": "Tests",
+        "action": "Action"
+      },
+      "checkIn": "Check in for review",
+      "checkingIn": "Checking in…",
+      "pendingTests": "Waiting for: {{tests}}",
+      "notReady": "Not ready",
+      "expired": "Review expired on {{date}} — register as follow-up.",
+      "registerFollowUp": "Register as follow-up",
+      "otherStatus": "Not for check-in",
+      "done": "Checked in: review token {{token}}",
+      "failed": "Couldn't check in.",
+      "preferredDoctor": "Preferred doctor: {{name}}",
+      "reservedUntil": "Reserved for them until {{time}}",
+      "notReserved": "Not reserved: the preferred doctor is not on duty. Any doctor can call.",
+      "noPreferred": "No preferred doctor.",
+      "checkedIn": "Checked in for review"
+    },
+    "missed": {
+      "col": {
+        "token": "Token",
+        "name": "Name",
+        "dept": "Dept",
+        "lane": "Lane",
+        "missedAt": "Missed at",
+        "timeLeft": "Time left",
+        "action": "Action"
+      },
+      "rejoin": "Rejoin",
+      "rejoining": "Rejoining…",
+      "rejoined": "{{token}} is back in the queue",
+      "rejoinFailed": "Couldn't rejoin.",
+      "windowOver": "Window over",
+      "alreadyRejoined": "Already rejoined once",
+      "empty": "No missed patients",
+      "emptyDetail": "Patients who miss their call appear here for {{minutes}} min.",
+      "error": "Couldn't load the missed list. Retrying…"
+    },
+    "roster": {
+      "col": {
+        "doctor": "Doctor",
+        "dept": "Dept",
+        "room": "Room",
+        "status": "Status",
+        "current": "Current patient"
+      },
+      "roomFor": "Room for {{name}}",
+      "statusFor": "Status for {{name}}",
+      "busyNote": "Set by Call next",
+      "saved": "Roster updated for {{name}}",
+      "failed": "Couldn't update the roster.",
+      "empty": "No doctors on today's roster",
+      "error": "Couldn't load the roster. Retrying…",
+      "none": "–"
+    }
+  },
+  "slip": {
+    "token": "Token",
+    "dept": "Department",
+    "lane": "Lane",
+    "estimate": "Estimated wait",
+    "estimateNext": "You are next",
+    "estimatePaused": "Paused: no doctor available yet",
+    "estimateRange": "{{range}}",
+    "watchTv": "Watch the TV screen for your room number.",
+    "maxWait": "Promise: after {{minutes}} min of waiting you move to the front of the queue.",
+    "scan": "Scan to see your place in the queue",
+    "laneLabel": {
+      "URGENT_CARE": "Urgent care",
+      "GENERAL": "General",
+      "REPORTS_REVIEW": "Reports review"
+    }
   }
 }
