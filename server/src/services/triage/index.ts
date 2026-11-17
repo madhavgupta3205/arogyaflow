@@ -6,3 +6,4 @@ export * from './rules.js';
 export * from './confidence.js';
 export * from './schema.js';
 export * from './triageService.js';
+export * from './verify.js';

@@ -13,6 +13,8 @@
 
 - **Day 1 review fixes (2026-11-16):** (1) T12 clears `consultStartAt`/`consultEndAt`, T4 clears `consultEndAt`; `recentConsultDurations` skips IN_CONSULT and end-before-start rows. (2) `closeDay(date)` only touches WAITING/CALLED that arrived before that day's close and MISSED missed before it, and frees doctors on that date's roster. (3) `registerVisit` returns 400 for red flags without `redFlagOverrideReason` or a band change without `changeReason`; it writes RED_FLAG_OVERRIDDEN and BAND_CHANGED with their reasons. (4) The LLM step races Settings `llmTimeoutMs`, and OK data is checked against the §8.7 zod schema (`llmExtractionSchema`); a timeout or invalid data gives FAILED. (5) `refer` creates the referral first and `orderTests` inserts the orders first; if the transition then loses, both are deleted. (6) `races.test.ts` has deterministic E4 tests and the conflict-path tests. 393 tests.
 
+- **Prompt 4 — REST API, Socket.IO, housekeeping (2026-11-17):** All in-scope §17 routes in `server/src/routes/` (zod bodies and queries, §4.2 checks). Registration goes through `services/registration` (triage check, find/create patient, E1, then `registerVisit`). Also new: `changeBand`, `buildQueueView`/`annotateLane`, roster PATCH, diagnostics (multer, §9.5 checks by magic bytes, `uploads/{visitId}/{orderId}/`, authenticated file route), the public card + TV board, and `/audit`. `socket/server.ts` binds the event sink to Socket.IO; clients `join` rooms, gated by `canJoinRoom`. `services/housekeeping` runs every 60 s and once at startup: today's roster, E29 catch-up, T16 after close, T7, T13, reservation expiry. All three scopes (ownStatus, ownDept, ownLink) are enforced. `lib/clock.ts` gives routes a clock that tests can pin. 466 tests (73 new), including the required Supertest flows and a socket test with real clients.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -57,6 +59,19 @@
   - The band thresholds are rule data in `rules.ts`, not Settings (§18 doesn't list them).
   - Day 1 fixes: the red-flag override reason is a `registerVisit` input kept only in the audit entry (§16 has no Visit field). Out-of-enum LLM `severity`/`language` → null (§8.7 "discarded"); wrong types or missing fields → FAILED. `runTriage` reads `llmTimeoutMs` from Settings only when a real extractor is given (tests pass it in). Reasons are trimmed; a blank reason counts as missing.
   - Seed: seeded bands equal the `runTriage` suggestion, except exactly 3 staff overrides, each with a specific `changeReason` in the spec: Savitri Devi (M, PRIORITY→URGENT), Harjit Singh (O, URGENT→PRIORITY), Sukhwinder Kaur (N, PRIORITY→ROUTINE). The seed throws if a band differs from its suggestion without a `changeReason`.
+- Prompt 4 answers:
+  - **POST /visits trusts the client's `triageResult` only after a rules-only re-run** (`verifyTriageResult`, no LLM). 400 `TRIAGE_MISMATCH` if the inputs differ (including `triageInput.age` ≠ `patient.age`), a rules red flag is missing, or the suggested band is lower. The LLM can only add, so a genuine preview always passes. `POST /triage/preview` returns the full result; the client sends it back as-is.
+  - **E1**: a patient's non-COMPLETED visit in the same dept with `date` = today → 409 `DUPLICATE_VISIT` with `error.details { token, publicId }`. On a double-submit race the earliest visit wins and the later one is deleted. NO_SHOW etc. don't block (E14). `HttpError` gained optional `details`.
+  - Patient = same phone + name (trimmed, case-insensitive), else a new Patient; age and gender are refreshed.
+  - `FOLLOW_UP` tag from `followUp`; `NURSE_CHECK` when confidence is LOW (E11).
+  - `/visits/emergency` requires `deptCode` (Visit needs one). `/visits/:id/keep-in-opd` is **not built**: overrides go through `/visits` with `redFlagOverrideReason`.
+  - **E29 catch-up**: past dates come from open WAITING/CALLED `arrivalAt` and MISSED `missedAt`. Each is closed with `closeDay(..., { cutoff: start of the next IST day })`, so post-close arrivals on that day close too; today is never caught up. Today's T16 runs every tick after `opdCloseTime` (idempotent). `closeDay` refuses a future cutoff.
+  - The 60 s period is a named constant (§18 gives it in prose, not as a key). Reservation expiry clears `reviewReservedUntil` and emits `queue:changed`.
+  - Socket rooms: `dept:*` and `visit:*` are public (TV and patient page; payloads have no personal data). `staff` = STAFF, `diagnostics` = TECHNICIAN, `doctor:{id}` = that doctor (JWT in `handshake.auth.token`).
+  - Doctors read only their own dept's queue, audit and stats (403 otherwise). `GET /visits/:id` includes history for DOCTOR only (§4.2). Result files can be downloaded by DOCTOR and TECHNICIAN.
+  - Roster: BUSY can't be set by hand; a status change while the doctor has a CALLED/IN_CONSULT patient → 409; a room must be a CONSULT room and free that day (409); only today's rows can change. A status change emits `roster:changed` + `queue:changed`; a room change emits `roster:changed`.
+  - Uploads (§9.5 read for this): 1–5 files of ≤ 10 MB, type from magic bytes. LAB takes PDF/JPG/PNG, RADIOLOGY JPG/PNG (§9.1). Files are checked in memory before they are written; the stored name is a nanoid plus the extension, and `originalName` is kept. Worklist order follows §9.4. `/refer` needs a `note`; `band` is optional. `/order-tests` `notes` → `consult.notes` (or `review.notes`).
+  - `/stats/today` checks the scope, then returns 501 (payload in Prompt 13). `/demo/*` and `/public/rules` are not built (Prompts 13 and 7).
 
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
@@ -67,15 +82,16 @@
 - The §8.7 output is now zod-validated; Prompt 9 still has to send the same schema as Ollama's `format`.
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
-- Not in this phase: §24 symptom templates (Prompt 13), housekeeping job (§18), fusion demo uploads (Prompt 10).
-- Permission scopes are not yet enforced: "own status only" (roster), "own dept" (stats/audit) and "own link" (public visit) must be enforced in the routes in Prompt 4.
+- Not in this phase: §24 symptom templates (Prompt 13), fusion demo uploads and the §9.5 MRI+PET fusion trigger (Prompt 10), `/stats/today` payload and `/demo/*` (Prompt 13), `/public/rules` (Prompt 7).
 - Review check-in (T12) clears `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration drops out of the NEW-lane §7.7 average once it is reviewed (accepted for v0.1).
-- T7 (`expireMissed`), T13 (`expireReviews`) and T16 (`closeDay`) are functions only; nothing schedules them yet (housekeeping phase).
-- The event sink isn't connected to Socket.IO yet (Prompt 4). Routes must also enforce E1 (block only non-COMPLETED same-day visits, so E14 re-registration works).
+- The public card has no "almost your turn" flag; the patient page (Prompt 7) can compare `ahead` with `almostTurnThreshold`, but `/settings` needs a login, so Prompt 7 may need to add that number to the card.
+- E1 checks visits by `date`. A REVIEW visit checked in today keeps its original `date`, so it doesn't block a new same-dept registration today.
+- The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
+- `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
 - The server now needs local Mongo running (`brew services start mongodb-community`).
 
 ## Next step
-- Prompt 4 from BUILD_PLAN.md (REST API + Socket.IO; registration route uses `triageInputSchema` + `runTriage`).
+- Review Prompt 4 in REVIEW (plan mode); in parallel, Prompt 5a (design system, client only) in BUILD.
 
 ## Review: triage drafts (Prompt 3)
 Please review. The Hindi chip labels and every phrase not printed in PRD §8.5 are drafts (source: `server/src/services/triage/chips.ts`, `keywords.ts`). Romanised tokens also match their common spellings: mein/me/mai/main, nahi/nahin/nhi, saans/sans/saas/swas, pe/par, sir/sar, dard/darad, seene/sine, kamzori/kamjori, haath/hath. Devanagari is matched without nukta and with chandrabindu folded to anusvara (so ज़हर = जहर, साँस = सांस).

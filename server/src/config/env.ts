@@ -1,4 +1,8 @@
+import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+
+// <repo>/uploads (PRD §9.5 `/uploads/{visitId}/{orderId}/`); gitignored.
+const DEFAULT_UPLOADS_DIR = fileURLToPath(new URL('../../../uploads', import.meta.url));
 
 const isProd = process.env.NODE_ENV === 'production';
 
@@ -8,6 +12,7 @@ const envSchema = z.object({
   // Dev/test fallback only; production must set a real secret.
   JWT_SECRET: isProd ? z.string().min(16) : z.string().min(1).default('dev-only-arogyaflow-secret'),
   JWT_EXPIRES_IN: z.string().min(1).default('8h'), // PRD §11.1
+  UPLOADS_DIR: z.string().min(1).default(DEFAULT_UPLOADS_DIR),
 });
 
 export type Env = z.infer<typeof envSchema>;

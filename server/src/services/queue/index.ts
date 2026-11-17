@@ -6,3 +6,4 @@ export * from './chooseNext.js';
 export * from './estimateWait.js';
 export * from './queries.js';
 export * from './claim.js';
+export * from './view.js';

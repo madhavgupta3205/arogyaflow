@@ -1,0 +1,156 @@
+// §17.9 GET /public/visit/:publicId — status-card data ONLY for the visit behind the
+// link (§4.2 'ownLink'). The card is built from an explicit allow-list: never the
+// patient's name/phone, band, triage, notes or any other visit.
+import { Department } from '../../models/Department.js';
+import { Doctor } from '../../models/Doctor.js';
+import type { DeptCode, Lane, VisitOutcome, VisitStatus } from '../../models/enums.js';
+import { Room } from '../../models/Room.js';
+import { TestOrder } from '../../models/TestOrder.js';
+import { Visit } from '../../models/Visit.js';
+import { TEST_CATALOGUE } from '../../seed/data/testCatalogue.js';
+import type { WaitEstimate } from '../queue/estimateWait.js';
+import { getWaitEstimate, type LeanVisit } from '../queue/queries.js';
+
+interface Place {
+  code: string;
+  name: string;
+  nameHi: string;
+  floor: string;
+}
+export type TimelineEvent =
+  | 'REGISTERED'
+  | 'CHECKED_IN'
+  | 'CALLED'
+  | 'CONSULT_STARTED'
+  | 'MISSED'
+  | 'TESTS_ORDERED'
+  | 'TEST_DONE'
+  | 'TEST_CANCELLED'
+  | 'COMPLETED';
+
+export interface PublicVisitCard {
+  publicId: string;
+  token: string | null;
+  dept: { code: DeptCode; name: string; nameHi: string };
+  lane: Lane;
+  status: VisitStatus;
+  outcome: VisitOutcome | null;
+  ahead: number | null;
+  estimate: WaitEstimate | null;
+  room: Place | null;
+  doctorName: string | null;
+  tests: {
+    testKey: string;
+    name: string;
+    status: string;
+    location: Place | null;
+  }[];
+  timeline: { event: TimelineEvent; at: Date; testKey?: string }[];
+  reviewValidUntil: Date | null;
+}
+
+export interface CardInput {
+  visit: LeanVisit;
+  dept: { name: string; nameHi: string } | null;
+  wait: { ahead: number; estimate: WaitEstimate } | null;
+  room: Place | null;
+  doctorName: string | null;
+  tests: {
+    testKey: string;
+    status: string;
+    orderedAt: Date;
+    completedAt?: Date | null;
+    location: Place | null;
+  }[];
+}
+
+/** Pure: assemble the card from allow-listed fields. */
+export function toPublicVisitCard(c: CardInput): PublicVisitCard {
+  const v = c.visit;
+  const timeline: PublicVisitCard['timeline'] = [];
+  const add = (event: TimelineEvent, at: Date | null | undefined, testKey?: string) => {
+    if (at) timeline.push({ event, at, ...(testKey ? { testKey } : {}) });
+  };
+  add(v.lane === 'REVIEW' ? 'CHECKED_IN' : 'REGISTERED', v.arrivalAt);
+  add('CALLED', v.calledAt);
+  add('CONSULT_STARTED', v.consultStartAt);
+  add('MISSED', v.missedAt);
+  if (c.tests.length > 0) {
+    add('TESTS_ORDERED', new Date(Math.min(...c.tests.map((t) => t.orderedAt.getTime()))));
+  }
+  for (const t of c.tests) {
+    if (t.status === 'COMPLETED') add('TEST_DONE', t.completedAt, t.testKey);
+  }
+  if (v.status === 'COMPLETED') add('COMPLETED', v.consultEndAt ?? v.updatedAt);
+  timeline.sort((a, b) => a.at.getTime() - b.at.getTime());
+
+  return {
+    publicId: v.publicId,
+    token: (v.lane === 'REVIEW' ? (v.reviewToken ?? v.token) : v.token) ?? null,
+    dept: {
+      code: v.deptCode,
+      name: c.dept?.name ?? v.deptCode,
+      nameHi: c.dept?.nameHi ?? v.deptCode,
+    },
+    lane: v.lane,
+    status: v.status,
+    outcome: v.outcome ?? null,
+    ahead: c.wait?.ahead ?? null,
+    estimate: c.wait?.estimate ?? null,
+    room: c.room,
+    doctorName: c.doctorName,
+    tests: c.tests.map((t) => ({
+      testKey: t.testKey,
+      name: TEST_CATALOGUE[t.testKey as keyof typeof TEST_CATALOGUE]?.name ?? t.testKey,
+      status: t.status,
+      location: t.location,
+    })),
+    timeline,
+    reviewValidUntil: v.reviewValidUntil ?? null,
+  };
+}
+
+function place(
+  r: { code: string; name: string; nameHi: string; floor: string } | undefined | null,
+): Place | null {
+  return r ? { code: r.code, name: r.name, nameHi: r.nameHi, floor: r.floor } : null;
+}
+
+/** Card for `publicId`, `{ redirectTo }` after a referral (§12.2 / E26), or null. */
+export async function getPublicVisit(
+  publicId: string,
+  now: Date,
+): Promise<PublicVisitCard | { redirectTo: string } | null> {
+  const visit = await Visit.findOne({ publicId }).lean<LeanVisit>();
+  if (!visit) return null;
+  if (visit.referredToVisitId) {
+    const next = await Visit.findById(visit.referredToVisitId, { publicId: 1 }).lean();
+    if (next) return { redirectTo: next.publicId };
+  }
+  const orders = await TestOrder.find({ visitId: visit._id }).sort({ orderedAt: 1 }).lean();
+  const roomCodes = [...new Set([visit.roomCode, ...orders.map((o) => o.locationCode)])].filter(
+    (c): c is string => !!c,
+  );
+  const [dept, rooms, doctor, wait] = await Promise.all([
+    Department.findOne({ code: visit.deptCode }).lean(),
+    Room.find({ code: { $in: roomCodes } }).lean(),
+    visit.doctorId ? Doctor.findById(visit.doctorId, { name: 1 }).lean() : null,
+    visit.status === 'WAITING' ? getWaitEstimate(visit._id, now) : null,
+  ]);
+  const roomBy = new Map(rooms.map((r) => [r.code, r]));
+  const showRoom = visit.status === 'CALLED' || visit.status === 'IN_CONSULT';
+  return toPublicVisitCard({
+    visit,
+    dept,
+    wait,
+    room: showRoom ? place(roomBy.get(visit.roomCode ?? '')) : null,
+    doctorName: showRoom ? (doctor?.name ?? null) : null,
+    tests: orders.map((o) => ({
+      testKey: o.testKey,
+      status: o.status,
+      orderedAt: o.orderedAt,
+      completedAt: o.completedAt ?? null,
+      location: place(roomBy.get(o.locationCode)),
+    })),
+  });
+}

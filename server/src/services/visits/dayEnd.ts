@@ -26,17 +26,29 @@ export interface DayEndResult {
  * closes the new day's patients.
  * Doctors of CALLED visits that are closed are set back to AVAILABLE on `date`'s roster.
  * Refuses to run before `opdCloseTime` on `date`.
+ *
+ * `opts.cutoff` replaces the close time as the "arrived/missed before" bound. The
+ * housekeeping catch-up (E29) passes the end of a PAST day, so visits that arrived
+ * after close on that day are closed too instead of waiting forever.
  */
-export async function closeDay(ctx: SystemCtx, date: string): Promise<DayEndResult> {
+export async function closeDay(
+  ctx: SystemCtx,
+  date: string,
+  opts: { cutoff?: Date } = {},
+): Promise<DayEndResult> {
   const s = await getSettings();
   const closeAt = istDateTime(date, s.opdCloseTime);
   if (ctx.now.getTime() < closeAt.getTime()) {
     throw new HttpError(409, 'OPD_STILL_OPEN', `OPD closes at ${s.opdCloseTime}`);
   }
+  const cutoff = opts.cutoff ?? closeAt;
+  if (cutoff.getTime() > ctx.now.getTime()) {
+    throw new HttpError(409, 'CUTOFF_IN_FUTURE', 'Day-end cutoff must not be in the future');
+  }
   const due = await Visit.find({
     $or: [
-      { status: { $in: ['WAITING', 'CALLED'] }, arrivalAt: { $lt: closeAt } },
-      { status: 'MISSED', missedAt: { $lt: closeAt } },
+      { status: { $in: ['WAITING', 'CALLED'] }, arrivalAt: { $lt: cutoff } },
+      { status: 'MISSED', missedAt: { $lt: cutoff } },
     ],
   }).lean<LeanVisit[]>();
   const result: DayEndResult = { notSeen: 0, reviewsBackToReady: 0, noShow: 0 };

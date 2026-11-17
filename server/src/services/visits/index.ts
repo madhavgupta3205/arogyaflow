@@ -6,3 +6,5 @@ export * from './missed.js';
 export * from './consult.js';
 export * from './reviews.js';
 export * from './dayEnd.js';
+export * from './band.js';
+export * from './detail.js';
