@@ -47,7 +47,8 @@ async function safeExtract(
       Promise.resolve().then(() => extract(text)),
       timeout,
     ]);
-    if (out === LLM_TIMEOUT) return { status: 'FAILED', raw: { error: `timeout after ${timeoutMs} ms` } };
+    if (out === LLM_TIMEOUT)
+      return { status: 'FAILED', raw: { error: `timeout after ${timeoutMs} ms` } };
     if (out.status !== 'OK') return out;
     const parsed = llmExtractionSchema.safeParse(out.data);
     if (!parsed.success) {

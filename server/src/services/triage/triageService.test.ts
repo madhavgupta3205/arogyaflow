@@ -78,7 +78,10 @@ describe('runTriage pipeline (§8.4)', () => {
           summary_en: 'Bitten by a dog.',
         }),
       });
-    const r = await runTriage(input({ chips: ['COUGH'], freeText: 'kuch' }), { llmExtract: llm, llmTimeoutMs: T });
+    const r = await runTriage(input({ chips: ['COUGH'], freeText: 'kuch' }), {
+      llmExtract: llm,
+      llmTimeoutMs: T,
+    });
     expect(r.symptoms).toEqual(['COUGH', 'CHEST_PAIN']);
     expect(r.redFlags).toEqual(['BITE']);
     expect(r.suggestedBand).toBe('URGENT');
@@ -90,14 +93,20 @@ describe('runTriage pipeline (§8.4)', () => {
   it('LLM symptoms complete a compound flag with keyword signals', async () => {
     const llm: LlmExtractor = () =>
       Promise.resolve({ status: 'OK', raw: {}, data: extraction({ symptoms: ['CHEST_PAIN'] }) });
-    const r = await runTriage(input({ freeText: 'pasina aa raha' }), { llmExtract: llm, llmTimeoutMs: T });
+    const r = await runTriage(input({ freeText: 'pasina aa raha' }), {
+      llmExtract: llm,
+      llmTimeoutMs: T,
+    });
     expect(r.redFlags).toEqual(['CARDIAC']);
   });
 
   it('E10 / §8.10: an extractor that never resolves → FAILED within llmTimeoutMs, band still produced', async () => {
     const hang: LlmExtractor = () => new Promise(() => {});
     const t0 = Date.now();
-    const r = await runTriage(input({ freeText: 'bukhar' }), { llmExtract: hang, llmTimeoutMs: 50 });
+    const r = await runTriage(input({ freeText: 'bukhar' }), {
+      llmExtract: hang,
+      llmTimeoutMs: 50,
+    });
     const elapsed = Date.now() - t0;
     expect(elapsed).toBeGreaterThanOrEqual(45);
     expect(elapsed).toBeLessThan(500);
@@ -125,23 +134,26 @@ describe('runTriage pipeline (§8.4)', () => {
     ['negative duration_days', { ...extraction(), duration_days: -1 }],
     ['summary_en missing', { ...extraction(), summary_en: undefined }],
     ['data is null', null],
-  ])('§8.4 step 3: malformed OK data (%s) → FAILED, LLM ignored, band from keywords + rules', async (_n, data) => {
-    const raw = { from: 'ollama' };
-    const llm: LlmExtractor = () =>
-      Promise.resolve({ status: 'OK', raw, data: data as LlmExtraction });
-    const r = await runTriage(input({ chips: ['COUGH'], freeText: 'bukhar' }), {
-      llmExtract: llm,
-      llmTimeoutMs: T,
-    });
-    expect(r).toMatchObject({
-      llmStatus: 'FAILED',
-      suggestedBand: 'PRIORITY',
-      symptoms: ['FEVER', 'COUGH'],
-      redFlags: [],
-    });
-    expect(r.llmRaw).toEqual({ error: 'invalid LLM output', output: raw });
-    expect(r.summaryEn).toBeUndefined();
-  });
+  ])(
+    '§8.4 step 3: malformed OK data (%s) → FAILED, LLM ignored, band from keywords + rules',
+    async (_n, data) => {
+      const raw = { from: 'ollama' };
+      const llm: LlmExtractor = () =>
+        Promise.resolve({ status: 'OK', raw, data: data as LlmExtraction });
+      const r = await runTriage(input({ chips: ['COUGH'], freeText: 'bukhar' }), {
+        llmExtract: llm,
+        llmTimeoutMs: T,
+      });
+      expect(r).toMatchObject({
+        llmStatus: 'FAILED',
+        suggestedBand: 'PRIORITY',
+        symptoms: ['FEVER', 'COUGH'],
+        redFlags: [],
+      });
+      expect(r.llmRaw).toEqual({ error: 'invalid LLM output', output: raw });
+      expect(r.summaryEn).toBeUndefined();
+    },
+  );
 
   it('§8.7: unknown keys dropped and out-of-enum severity/language discarded, result still OK', async () => {
     const llm: LlmExtractor = () =>

@@ -148,7 +148,10 @@ describe('T1 / T2 — registration', () => {
       },
       redFlagOverrideReason: 'Bite was three weeks ago',
     });
-    const override = await AuditLog.findOne({ visitId: v._id, action: 'RED_FLAG_OVERRIDDEN' }).lean();
+    const override = await AuditLog.findOne({
+      visitId: v._id,
+      action: 'RED_FLAG_OVERRIDDEN',
+    }).lean();
     const change = await AuditLog.findOne({ visitId: v._id, action: 'BAND_CHANGED' }).lean();
     expect(override).toMatchObject({
       reason: 'Bite was three weeks ago',
