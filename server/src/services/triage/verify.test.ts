@@ -78,10 +78,30 @@ describe('verifyTriageResult (rules-only floor)', () => {
     expect(compareWithRulesOnly(input, { ...ok, symptoms: ['FEVER'] }, rulesOnly)).toBe(
       'MISSING_SYMPTOM',
     );
-    // Extra symptoms (what an LLM may add) are fine.
-    expect(
-      compareWithRulesOnly(input, { ...ok, symptoms: ['FEVER', 'COUGH', 'HEADACHE'] }, rulesOnly),
-    ).toBeNull();
+    // Extra symptoms are what an LLM may add: fine only when the LLM ran.
+    const extra = { ...ok, symptoms: ['FEVER', 'COUGH', 'HEADACHE'] } as typeof ok;
+    expect(compareWithRulesOnly(input, { ...extra, llmStatus: 'OK' }, rulesOnly)).toBeNull();
+    expect(compareWithRulesOnly(input, extra, rulesOnly)).toBe('NOT_RULES_ONLY');
+  });
+
+  it('without the LLM (SKIPPED / FAILED): no extra symptom, red flag or higher band', async () => {
+    const rulesOnly = await runTriage(fever);
+    expect(rulesOnly).toMatchObject({ redFlags: [], suggestedBand: 'PRIORITY' });
+    const ok = triageResultSchema.parse(rulesOnly);
+    const tampered = [
+      { ...ok, symptoms: [...ok.symptoms, 'HEADACHE'] },
+      { ...ok, redFlags: ['RESPIRATORY'] },
+      { ...ok, suggestedBand: 'URGENT' },
+    ] as (typeof ok)[];
+    for (const llmStatus of ['SKIPPED', 'FAILED'] as const) {
+      expect(compareWithRulesOnly(fever, { ...ok, llmStatus }, rulesOnly)).toBeNull();
+      for (const t of tampered) {
+        expect(compareWithRulesOnly(fever, { ...t, llmStatus }, rulesOnly)).toBe('NOT_RULES_ONLY');
+      }
+    }
+    for (const t of tampered) {
+      expect(compareWithRulesOnly(fever, { ...t, llmStatus: 'OK' }, rulesOnly)).toBeNull();
+    }
   });
 
   it('without the LLM (SKIPPED / FAILED) confidence must equal the rules-only value', async () => {
@@ -93,7 +113,7 @@ describe('verifyTriageResult (rules-only floor)', () => {
       expect(compareWithRulesOnly(other, { ...ok, llmStatus }, rulesOnly)).toBeNull();
       for (const confidence of ['HIGH', 'MEDIUM'] as const) {
         expect(compareWithRulesOnly(other, { ...ok, llmStatus, confidence }, rulesOnly)).toBe(
-          'CONFIDENCE_MISMATCH',
+          'NOT_RULES_ONLY',
         );
       }
     }
@@ -101,7 +121,7 @@ describe('verifyTriageResult (rules-only floor)', () => {
     const feverOnly = await runTriage(fever);
     const high = triageResultSchema.parse(feverOnly);
     expect(compareWithRulesOnly(fever, { ...high, confidence: 'LOW' }, feverOnly)).toBe(
-      'CONFIDENCE_MISMATCH',
+      'NOT_RULES_ONLY',
     );
   });
 

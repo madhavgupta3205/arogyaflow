@@ -386,6 +386,31 @@ describe('E1 for a checked-in review (dated an earlier day)', () => {
     await post(`/visits/${id}/complete`, h.tokens.m1, { notes: 'Reports normal' });
     expect((await registerViaApi(h.tokens.staff, { phone: '9811100007' })).status).toBe(201);
   });
+
+  it('blocks while the review is MISSED inside its rejoin window, then allows', async () => {
+    const reg = await registerViaApi(h.tokens.staff, { phone: '9811100012' });
+    const id = reg.body.visit._id;
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    const { orders } = (
+      await post(`/visits/${id}/order-tests`, h.tokens.m1, { tests: [{ testKey: 'CBC' }] })
+    ).body;
+    await upload(orders[0]._id, PDF, 'cbc.pdf');
+
+    clock.set(at('10:00', '2026-11-17'));
+    await Roster.create({ date: '2026-11-17', doctorId: h.m1.doctorId, roomCode: '101' });
+    await post(`/visits/${id}/check-in`, h.tokens.staff);
+    await post('/queues/next', h.tokens.m1);
+    const miss = await post(`/visits/${id}/not-here`, h.tokens.m1); // missedAt 10:00
+    expect(miss.body.visit).toMatchObject({ status: 'MISSED', lane: 'REVIEW', date: '2026-11-16' });
+
+    clock.set(plusMin(at('10:00', '2026-11-17'), 30));
+    const dup = await registerViaApi(h.tokens.staff, { phone: '9811100012' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.details).toMatchObject({ visitId: id, token: 'MR-001' });
+    clock.set(plusMin(at('10:00', '2026-11-17'), 31));
+    expect((await registerViaApi(h.tokens.staff, { phone: '9811100012' })).status).toBe(201);
+  });
 });
 
 describe('§8.9 / E12 reasons pass through POST /visits', () => {
@@ -449,6 +474,41 @@ describe('§8.9 / E12 reasons pass through POST /visits', () => {
     });
     expect(ageMismatch.body.error.code).toBe('TRIAGE_MISMATCH');
     expect(await Visit.countDocuments()).toBe(0);
+  });
+
+  it('without the LLM, an extra symptom, red flag or higher suggestedBand → 400; staff raise via finalBand', async () => {
+    const body = await registrationBody(h.tokens.staff, { phone: '9811100011' });
+    const result = body.triageResult as unknown as {
+      symptoms: string[];
+      suggestedBand: string;
+      llmStatus: string;
+    };
+    expect(result).toMatchObject({ llmStatus: 'SKIPPED', suggestedBand: 'PRIORITY' });
+    const tampered = [
+      { ...result, symptoms: [...result.symptoms, 'HEADACHE'] },
+      { ...result, redFlags: ['RESPIRATORY'] },
+      { ...result, suggestedBand: 'URGENT' },
+    ];
+    for (const triageResult of tampered) {
+      const r = await post('/visits', h.tokens.staff, {
+        ...body,
+        triageResult,
+        finalBand: 'URGENT',
+      });
+      expect(r.status).toBe(400);
+      expect(r.body.error.code).toBe('TRIAGE_MISMATCH');
+    }
+    expect(await Visit.countDocuments()).toBe(0);
+    const raised = await post('/visits', h.tokens.staff, {
+      ...body,
+      finalBand: 'URGENT',
+      changeReason: 'Observed condition',
+    });
+    expect(raised.status).toBe(201);
+    expect(raised.body.visit).toMatchObject({
+      band: 'URGENT',
+      triage: { suggestedBand: 'PRIORITY', changedByStaff: true },
+    });
   });
 
   it('stores reasons rebuilt on the server, not the ones the client sent', async () => {

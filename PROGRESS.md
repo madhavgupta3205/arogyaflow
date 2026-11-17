@@ -19,6 +19,8 @@
 
 - **Prompt 4 review fixes (2026-11-18):** (1) Uploads and cancels on a visit that is not TESTS_PENDING → 409 `VISIT_NOT_OPEN`; T13 (housekeeping and the E15 check-in path) cancels the visit's still-ORDERED tests with "Review expired" and emits `tests:changed`. (2) E1 ignores a MISSED visit past `missedRejoinMinutes`, so E14 re-registration works before housekeeping runs T7. (3) The server checks the client's triageResult against a rules-only run: no rules symptom may be dropped, and with `llmStatus` SKIPPED/FAILED the confidence must match. Reasons are always rebuilt on the server, and NURSE_CHECK uses the checked confidence. (4) T16 `visit:changed` also goes to the `doctor:{id}` room of the doctor who called the patient. (5) `errorHandler`: 413 `PAYLOAD_TOO_LARGE`, and any other 4xx error in the §17 shape (code from the HTTP status text; the message only when `expose`). (6) E1 also blocks while the patient has a same-dept REVIEW-lane visit that is WAITING/CALLED/IN_CONSULT, whatever its `date`. (7) The public card has `almostTurn` (WAITING and `ahead ≤ almostTurnThreshold`). 481 server tests (15 new) + 30 client.
 
+- **Review fix follow-ups (2026-11-18):** (1) With `llmStatus` SKIPPED or FAILED, the triageResult must equal the rules-only run exactly (symptoms, red flags, suggestedBand, confidence), else 400 TRIAGE_MISMATCH; staff raise a band only through `finalBand` + `changeReason`. (2) E1 also blocks on a same-dept REVIEW-lane visit that is MISSED inside its rejoin window, whatever its `date`. (3) Whole repo run through Prettier in a separate commit. 484 server tests + 30 client.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -109,7 +111,6 @@
 - No 80 mm slip styles yet beyond the base `@media print` rule (black on white); the slip is a later prompt.
 - Table headers use weight 500, but Devanagari 500 isn't loaded (staff screens are English only).
 - With `llmStatus: OK` the server can't re-derive confidence (the LLM isn't re-run), so it accepts the client's value; and stored reasons cover only what the rules alone found. Prompt 9 should re-check both against the approved LLM additions.
-- E1 doesn't block on a REVIEW-lane visit that is MISSED inside its rejoin window if that visit is dated an earlier day (item 6 lists WAITING/CALLED/IN_CONSULT only). Staff should use Rejoin there.
 - If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
 
 ## Next step

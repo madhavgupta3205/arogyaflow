@@ -3,8 +3,9 @@
 // (fast, deterministic) and refuses a result that is weaker than what the rules
 // alone give, so a client can't lower the suggestion or drop a red flag or symptom.
 // The LLM can only ADD symptoms and red flags (§8.4), so a genuine result always passes.
-// Without the LLM (SKIPPED / FAILED) confidence must be the rules-only value, and the
-// stored reasons are always rebuilt here, never taken from the client.
+// Without the LLM (SKIPPED / FAILED) there is nothing to add: symptoms, red flags,
+// suggestedBand and confidence must equal the rules-only run exactly (staff raise a
+// band through finalBand + changeReason instead). Reasons are always rebuilt here.
 import { z } from 'zod';
 import { BANDS, CONFIDENCES, LLM_STATUSES, type Band } from '../../models/enums.js';
 import { runTriage } from './triageService.js';
@@ -41,7 +42,7 @@ export type TriageMismatch =
   | 'MISSING_RED_FLAG'
   | 'MISSING_SYMPTOM'
   | 'SUGGESTION_TOO_LOW'
-  | 'CONFIDENCE_MISMATCH';
+  | 'NOT_RULES_ONLY';
 
 /** Pure comparison of a client result against the rules-only result for the same input. */
 export function compareWithRulesOnly(
@@ -64,9 +65,18 @@ export function compareWithRulesOnly(
   if (rulesOnly.redFlags.some((f) => !result.redFlags.includes(f))) return 'MISSING_RED_FLAG';
   if (rulesOnly.symptoms.some((k) => !result.symptoms.includes(k))) return 'MISSING_SYMPTOM';
   if (isLowerBand(result.suggestedBand, rulesOnly.suggestedBand)) return 'SUGGESTION_TOO_LOW';
-  // SKIPPED and FAILED take the same §8.8 branch, so the rules-only run is the reference.
-  if (result.llmStatus !== 'OK' && result.confidence !== rulesOnly.confidence) {
-    return 'CONFIDENCE_MISMATCH';
+  // SKIPPED and FAILED run exactly the rules-only pipeline (same §8.8 branch too).
+  if (result.llmStatus !== 'OK') {
+    const sameSet = (a: readonly string[], b: readonly string[]) =>
+      new Set(a).size === new Set(b).size && a.every((x) => b.includes(x));
+    if (
+      !sameSet(result.symptoms, rulesOnly.symptoms) ||
+      !sameSet(result.redFlags, rulesOnly.redFlags) ||
+      result.suggestedBand !== rulesOnly.suggestedBand ||
+      result.confidence !== rulesOnly.confidence
+    ) {
+      return 'NOT_RULES_ONLY';
+    }
   }
   return null;
 }

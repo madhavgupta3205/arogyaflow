@@ -45,7 +45,7 @@ const MISMATCH_MESSAGES = {
   MISSING_RED_FLAG: 'triageResult is missing a red flag raised by the rules',
   MISSING_SYMPTOM: 'triageResult is missing a symptom found by the rules',
   SUGGESTION_TOO_LOW: 'triageResult suggests a lower band than the rules',
-  CONFIDENCE_MISMATCH: 'triageResult confidence does not match the rules',
+  NOT_RULES_ONLY: 'Without the LLM, triageResult must equal the rules-only result',
 } as const;
 
 /** Verifies the client's triageResult; returns the one to store (server-built reasons). */
@@ -67,8 +67,9 @@ async function checkTriage(body: {
  *  - any non-COMPLETED visit of that dept dated `date`, except a MISSED one whose
  *    rejoin window has passed (`missedBefore`), so E14 re-registration works right
  *    away instead of after the next housekeeping T7;
- *  - a REVIEW-lane visit WAITING, CALLED or IN_CONSULT in that dept, whatever its
- *    `date` (a review checked in today keeps the date of its first visit).
+ *  - a REVIEW-lane visit WAITING, CALLED or IN_CONSULT in that dept, or MISSED and
+ *    still inside its rejoin window, whatever its `date` (a review checked in today
+ *    keeps the date of its first visit).
  */
 function duplicateVisitFilter(
   patientId: Types.ObjectId,
@@ -86,6 +87,7 @@ function duplicateVisitFilter(
         $nor: [{ status: 'MISSED' as const, missedAt: { $lt: missedBefore } }],
       },
       { lane: 'REVIEW' as const, status: { $in: ['WAITING', 'CALLED', 'IN_CONSULT'] as const } },
+      { lane: 'REVIEW' as const, status: 'MISSED' as const, missedAt: { $gte: missedBefore } },
     ],
   };
 }
