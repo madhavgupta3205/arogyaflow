@@ -13,10 +13,31 @@
 4. Every prompt ends with "run tests/typecheck and show output". Don't accept "done" without seeing it pass.
 5. **Commit after every phase** (`git commit`). If something breaks badly: `Esc` to stop, `Esc Esc` or `/rewind` to undo, or `git checkout` back to the last commit.
 6. If you've corrected Claude twice on the same thing, `/clear` and re-prompt with what you learned.
-7. Run two sessions in parallel when it helps: e.g. the fusion spike (Python) in one terminal while the app is built in another. They touch different folders.
-8. After each phase, click through the app yourself for 5 minutes. You're the person presenting it.
+7. **Two terminals, one writer.** Terminal **BUILD** is the only one that edits files, installs packages, writes PROGRESS.md or commits. Terminal **REVIEW** always runs in plan mode (read-only): it reviews committed work and runs tests. Exception: Python-only fusion work (Day 5) may write in REVIEW, because it only touches `fusion-service/` and `eval/` and never `package-lock.json` or `PROGRESS.md`.
+8. **Before every prompt** run `git status` in the Shell. It must say "working tree clean". If not, finish or commit the previous step first.
+9. **PROGRESS.md is the memory between sessions.** Every BUILD prompt reads it and updates it before committing; nothing else writes it.
+10. After each phase, click through the app yourself for 5 minutes. You're the person presenting it.
+
+### Self-check block (paste at the end of every BUILD prompt)
+```
+Before showing me the plan, check it yourself:
+1. Read only the PRD sections named above, CLAUDE.md and PROGRESS.md.
+2. Include a checklist mapping every requirement in those sections to the file/function/test that covers it. Mark anything missing as NOT COVERED.
+3. Put anything you'd be guessing about under "Open questions". If none, write "No open questions".
+4. List the folders you'll touch. Don't build anything from later phases.
+After I approve: build it, run typecheck and the full test suite, fix until both pass, show the final output, update PROGRESS.md, and commit.
+```
+
+### Review prompt template (REVIEW terminal, plan mode)
+```
+Review commit(s) <what> against PRD <sections>, CLAUDE.md and the approved decisions in PROGRESS.md (treat those as correct). Run the server tests yourself (don't modify anything). Only report problems that affect correctness, security, the PRD or the arogya-ui skill — no style or refactoring. Numbered list: severity (High/Medium/Low), file:line, problem, fix. If nothing is wrong, say so.
+```
+Then in BUILD: "A reviewer found: [High + Medium items]. Fix each with a test that would have caught it, run typecheck + tests, update PROGRESS.md, commit as 'Fix <phase> review findings'."
 
 ---
+
+## Status
+- ✅ Day 0 (scaffold, fusion spike: SwinFusion confirmed) · ✅ Day 1 (Prompts 1–3 + review fixes)
 
 ## Day 0 — Sun 15 Nov (evening): setup
 
@@ -69,15 +90,58 @@ Read PRD.md §8 (skip §8.7 for now). Implement server/src/services/triage: keyw
 
 ## Day 2 — Tue 17 Nov: API, live updates, Staff Desk
 
-**Prompt 4 — REST API + Socket.IO**
-```
-Read PRD.md §15 and §17 (all subsections except 17.8 fusion and the summary endpoints). Implement the routes on top of the existing services with zod validation and role checks, token generation via the Counter collection (§12.1), publicId via nanoid (§12.2), and Socket.IO rooms + events exactly as in §15. Add the 60-second housekeeping job (§18 last paragraph; T7, T13, T16, reservation expiry, E24). Write Supertest tests for: register → queue → call next → complete; order tests → upload → reports ready → check-in → review; 409 on duplicate registration. Run tests, show output, commit.
-```
+Order (BUILD writes, REVIEW only reads):
 
-**Prompt 5 — client shell + Staff Desk**
+| # | BUILD terminal | REVIEW terminal (plan mode) |
+|---|---|---|
+| 1 | Prompt 4 | – |
+| 2 | Prompt 5a (design system) | Review Prompt 4 (runs alongside step 2; safe, read-only) |
+| 3 | Fix Prompt 4 findings | – |
+| 4 | Prompt 5b (Staff Desk) | – |
+| 5 | You: 10-min hands-on check | – |
+| 6 | – | Review Prompts 5a + 5b |
+| 7 | Fix findings, `git push` | – |
+
+**Prompt 4 — REST API + Socket.IO + housekeeping**
 ```
-Read PRD.md §11.1, §11.2, §12.3, §13. Build the client: API client with JWT, socket hook that invalidates TanStack Query caches on §15 events, login page with role redirect, and the full Staff Desk (Register with phone lookup + chips + triage result card + red-flag banner + confirm + printable 80 mm slip with QR; Queues; Check-in; Missed; Roster; Emergency handoff panel). Leave Stats, Audit and Demo as placeholder pages. Clean, dense, fast UI; keyboard flow per §11.2a. Run typecheck, start the app and verify a registration end to end, show me what you checked, commit.
+Read PRD.md §15, §17 (all subsections except 17.8 fusion and the case-summary endpoints), §12.1–§12.2, §18 (housekeeping paragraph), §21 E1/E14/E24/E29 and PROGRESS.md (Known issues). Build the REST API on top of the existing services with zod validation and role checks, the Socket.IO server with rooms and events exactly as in §15 (replace the no-op event sink), and the 60-second housekeeping job (T7, T13, T16, reservation expiry).
+Must also include, from PROGRESS.md:
+- Enforce the permission scopes: doctors change only their own roster status; "own dept" for stats/audit reads; the public visit route returns only that visit's data.
+- E1 duplicate-registration block applies only to non-COMPLETED visits in the same dept and day, so E14 re-registration works.
+- Red-flag override and band-change reasons pass through the registration route to the service.
+- Housekeeping catch-up (E29): if the server was down at close time, run closeDay for each missed past date only, never today.
+Supertest tests: register → queue → call next → complete; order tests → upload → reports ready → check-in → review; 409 on duplicate registration; re-registration after no-show; each permission scope; a socket test that a call emits visit:called to the dept and visit rooms.
+[+ self-check block]
 ```
+Review in REVIEW with the template: commit = Prompt 4; sections = §12.1–§12.2, §15, §17, §18, §21 E1/E14/E24/E29. Extra checks: every in-scope endpoint matches §17; permission scopes enforced; each state change emits the §15 event to the right rooms; housekeeping never closes today's visits; public routes leak nothing beyond §17.9. Tell it to run **server** tests only (BUILD is editing client/ at the same time).
+
+**Prompt 5a — design system (client only)**
+```
+Read the arogya-ui skill fully, plus PRD §11 (screen list only) and §14.1. Work only in client/. Build the design system before any feature screens:
+1. Tailwind theme tokens + CSS variables exactly per skill §2 (colours incl. band/lane, radius, spacing). No raw hex in components.
+2. Fonts via @fontsource packages (offline-safe at the venue): IBM Plex Sans, IBM Plex Sans Devanagari, IBM Plex Mono; tabular numbers for times and tokens.
+3. Restyle shadcn primitives to the skill (button, input, select, checkbox, table, dialog, toast, skeleton) and add BandChip, LaneChip, StatusChip, AiTag, RedFlagBanner.
+4. AppShell (220 px left nav, 52 px top bar) and PublicShell (mobile/TV).
+5. A /dev/styleguide route showing every component in every state (all bands, lanes, statuses, red-flag banner, empty/loading/error rows, long Indian names, Hindi text).
+6. Playwright as a client dev dependency + `npm run shots -w client -- <routes>` saving screenshots at 1366×768, 390×844, 1920×1080 into client/.shots (gitignored).
+Then screenshot the styleguide, look at the images yourself, check against skill §1 (banned list) and §6, fix, and repeat once.
+[+ self-check block, but item 2 = "list each skill section and how you satisfy it"]
+```
+**You:** run `npm run dev`, open http://localhost:5173/dev/styleguide and look at it yourself. This decides the look of the whole app; say now if anything looks generic.
+
+**Prompt 5b — client shell + Staff Desk**
+```
+Read PRD §11.1, §11.2, §12.3, §13, §8.9, the arogya-ui skill and PROGRESS.md. Use ONLY the existing design-system components (see /dev/styleguide). Don't invent new styles.
+Build: API client with JWT; socket hook that invalidates TanStack Query caches on §15 events; login with role redirect; the full Staff Desk — Register (phone lookup + autofill, duplicate warning, chips with Hindi labels, free text, triage card with reasons/confidence/red-flag banner, mandatory reason for band change or red-flag override, confirm, printable 80 mm slip with QR), Queues (per dept, New/Review lanes, band change), Check-in, Missed (countdown + rejoin), Roster, Emergency handoff panel. Stats/Audit/Demo stay placeholders. Keyboard flow per §11.2a. Real empty/loading/error states everywhere.
+After building, verify yourself:
+1. Reseed; start server + client; a Playwright script logs in as staff1@arogya.demo, registers a routine patient, a red-flag patient (override with reason) and a duplicate (expects the warning), then checks the queue order. Run until it passes.
+2. Screenshot every Staff Desk page and the slip at 1366×768 with `npm run shots`; review against arogya-ui §1 and §6; fix; repeat once.
+3. Typecheck + all tests.
+[+ self-check block; item 2 = checklist of every element of §11.2 a–e, §12.3 and §8.9 → component]
+```
+**You (10 min):** log in as staff1@arogya.demo / demo1234 and try: Fever 1–3 days → Priority + slip with QR; "seene mein dard aur pasina", age 55 → red banner, confirm without reason must be refused; same phone + dept again → duplicate warning; a seeded phone → autofill + history; Queues order makes sense, band change asks for a reason; put a doctor on break in Roster; screenshot anything that looks generic.
+
+Review 5a + 5b in REVIEW with the template: sections = §11.1, §11.2, §12.3, §13, §8.9 + arogya-ui skill. Extra checks: every §11.2 element works; reasons mandatory per §8.9; slip has exactly §12.3 (no band/symptoms); nothing from the banned list; empty/loading/error states exist; no hard-coded colours; it may take its own screenshots with `npm run shots`.
 
 ---
 
