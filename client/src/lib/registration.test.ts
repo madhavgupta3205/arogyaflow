@@ -96,11 +96,34 @@ describe('triage input', () => {
 
 describe('§8.2 follow-up auto-tick', () => {
   it('ticks only for a COMPLETED visit in the selected dept', () => {
-    const recent = [visit({ status: 'COMPLETED', deptCode: 'O' })];
-    expect(shouldAutoFollowUp(recent, 'O')).toBe(true);
-    expect(shouldAutoFollowUp(recent, 'M')).toBe(false);
-    expect(shouldAutoFollowUp(recent, '')).toBe(false);
-    expect(shouldAutoFollowUp([visit({ status: 'WAITING', deptCode: 'O' })], 'O')).toBe(false);
+    const lookup = {
+      patient: { name: 'Ramesh Kumar' },
+      recentVisits: [visit({ status: 'COMPLETED', deptCode: 'O' })],
+    };
+    expect(shouldAutoFollowUp(lookup, 'O', 'Ramesh Kumar')).toBe(true);
+    expect(shouldAutoFollowUp(lookup, 'M', 'Ramesh Kumar')).toBe(false);
+    expect(shouldAutoFollowUp(lookup, '', 'Ramesh Kumar')).toBe(false);
+    const waiting = { ...lookup, recentVisits: [visit({ status: 'WAITING', deptCode: 'O' })] };
+    expect(shouldAutoFollowUp(waiting, 'O', 'Ramesh Kumar')).toBe(false);
+    expect(shouldAutoFollowUp(undefined, 'O', 'Ramesh Kumar')).toBe(false);
+    expect(shouldAutoFollowUp({ recentVisits: lookup.recentVisits }, 'O', 'x')).toBe(false);
+  });
+
+  it('ticks while the name is empty or matches the looked-up patient (any case/spaces)', () => {
+    const lookup = {
+      patient: { name: 'Ramesh Kumar' },
+      recentVisits: [visit({ status: 'COMPLETED', deptCode: 'O' })],
+    };
+    expect(shouldAutoFollowUp(lookup, 'O', '')).toBe(true);
+    expect(shouldAutoFollowUp(lookup, 'O', '  ramesh KUMAR ')).toBe(true);
+  });
+
+  it('does not tick for a family member on the same phone', () => {
+    const lookup = {
+      patient: { name: 'Ramesh Kumar' },
+      recentVisits: [visit({ status: 'COMPLETED', deptCode: 'O' })],
+    };
+    expect(shouldAutoFollowUp(lookup, 'O', 'Sunita Kumari')).toBe(false);
   });
 });
 

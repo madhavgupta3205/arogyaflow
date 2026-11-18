@@ -32,3 +32,21 @@ export function setToken(token: string | null): void {
     // Storage blocked: the token lasts for this page only.
   }
 }
+
+/**
+ * What a route guard shows for the session check (/auth/me):
+ * no token → login; a user → ready; a failed check (not 401) → error; else checking.
+ * A 401 clears the token (api/client), so it ends at login, never at error.
+ */
+export type SessionGate = 'login' | 'checking' | 'error' | 'ready';
+
+export function sessionGate(s: {
+  token: string | null;
+  hasUser: boolean;
+  isError: boolean;
+}): SessionGate {
+  if (!s.token) return 'login';
+  if (s.hasUser) return 'ready';
+  if (s.isError) return 'error';
+  return 'checking';
+}

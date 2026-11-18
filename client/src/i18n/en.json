@@ -172,6 +172,10 @@
     "unknown": "The server returned an error ({{status}}).",
     "sessionExpired": "Your session has ended. Sign in again."
   },
+  "session": {
+    "checking": "Checking your session…",
+    "error": "Couldn't check your session. Retrying…"
+  },
   "login": {
     "title": "Sign in",
     "subtitle": "OPD workflow · staff, doctors and technicians",

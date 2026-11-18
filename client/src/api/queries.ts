@@ -1,6 +1,7 @@
 // TanStack Query hooks for the §17 routes used by Login and the Staff Desk.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Band, DeptCode, DoctorStatus } from '@/lib/domain';
+import { isUnauthorized, LIVE_LIST, LIVE_SEARCH, SESSION_RETRY_MS } from '@/lib/live-query';
 import { qk } from '@/lib/socket-invalidation';
 import type { TriageInputBody } from '@/lib/registration';
 import { apiFetch } from './client';
@@ -23,8 +24,7 @@ import type {
 } from './types';
 
 const STATIC = { staleTime: 5 * 60_000 } as const;
-// Lists refetch on socket events (§15); this interval is only a safety net.
-const LIVE = { refetchInterval: 60_000, retry: 2, retryDelay: 3000 } as const;
+const LIVE = LIVE_LIST;
 
 export function login(email: string, password: string) {
   return apiFetch<{ token: string; user: User }>('/auth/login', {
@@ -41,6 +41,11 @@ export function useMe(enabled: boolean) {
     enabled,
     retry: false,
     staleTime: Infinity,
+    // A 401 signs out (api/client); any other failure keeps checking in the background.
+    refetchInterval: (query) =>
+      query.state.status === 'error' && !isUnauthorized(query.state.error)
+        ? SESSION_RETRY_MS
+        : false,
   });
 }
 
@@ -124,7 +129,7 @@ export function useVisitSearch(q: string | null) {
       ),
     enabled: q !== null,
     placeholderData: keepPreviousData,
-    retry: 1,
+    ...LIVE_SEARCH,
   });
 }
 

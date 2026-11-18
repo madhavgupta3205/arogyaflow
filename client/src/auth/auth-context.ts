@@ -4,8 +4,10 @@ import type { User } from '@/api/types';
 export interface AuthState {
   token: string | null;
   user: User | null;
-  /** True while a stored token is being checked with /auth/me. */
-  checking: boolean;
+  /** The check failed for a reason other than 401 (server down, network). */
+  isError: boolean;
+  /** Check the session again now. */
+  refetch: () => void;
   signIn: (token: string, user: User) => void;
   signOut: () => void;
 }

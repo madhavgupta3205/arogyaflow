@@ -123,10 +123,19 @@ export interface LookupVisit {
   outcome?: string;
 }
 
-/** §8.2 follow-up auto-tick: a COMPLETED visit in the same dept in the lookup window. */
-export function shouldAutoFollowUp(recent: readonly LookupVisit[], dept: DeptCode | ''): boolean {
-  if (!dept) return false;
-  return recent.some((v) => v.deptCode === dept && v.status === 'COMPLETED');
+/**
+ * §8.2 follow-up auto-tick: a COMPLETED visit in the same dept in the lookup window.
+ * Same name guard as findDuplicate: another name on the same phone is a family member,
+ * whose visits say nothing about this patient.
+ */
+export function shouldAutoFollowUp(
+  lookup: { patient?: { name: string }; recentVisits: readonly LookupVisit[] } | undefined,
+  dept: DeptCode | '',
+  name: string,
+): boolean {
+  if (!lookup?.patient || !dept) return false;
+  if (name.trim() && !sameName(name, lookup.patient.name)) return false;
+  return lookup.recentVisits.some((v) => v.deptCode === dept && v.status === 'COMPLETED');
 }
 
 /** Normalised name for "same patient" checks (the server matches case-insensitively). */

@@ -27,10 +27,13 @@ export function EmptyState({
 export function ErrorState({
   message,
   onRetry,
+  actions,
   className,
 }: {
   message: React.ReactNode;
   onRetry?: () => void;
+  /** Extra buttons after Retry (secondary/ghost). */
+  actions?: React.ReactNode;
   className?: string;
 }) {
   return (
@@ -38,10 +41,15 @@ export function ErrorState({
       <p role="alert" className="text-base text-error-text">
         {message}
       </p>
-      {onRetry ? (
-        <Button variant="outline" size="sm" className="mt-2" onClick={onRetry}>
-          {en.common.retryNow}
-        </Button>
+      {onRetry || actions ? (
+        <div className="mt-2 flex items-center justify-center gap-2">
+          {onRetry ? (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              {en.common.retryNow}
+            </Button>
+          ) : null}
+          {actions}
+        </div>
       ) : null}
     </div>
   );

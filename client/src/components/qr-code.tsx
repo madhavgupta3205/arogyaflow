@@ -36,8 +36,8 @@ export function QrCode({
       shapeRendering="crispEdges"
       className={className}
     >
-      <rect width={n} height={n} fill="#fff" />
-      <path d={d} fill="#000" />
+      <rect width={n} height={n} className="fill-slip-bg" />
+      <path d={d} className="fill-slip-fg" />
     </svg>
   );
 }

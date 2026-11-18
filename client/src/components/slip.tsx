@@ -46,7 +46,7 @@ export function Slip({ slip, band, origin, className }: SlipProps) {
       data-testid="slip"
       aria-label={t('staff.register.slipHeading', { token: slip.token })}
       className={cn(
-        'w-[80mm] max-w-full bg-white px-4 py-4 font-sans text-[13px] leading-[18px] text-black',
+        'w-[80mm] max-w-full bg-slip-bg px-4 py-4 font-sans text-[13px] leading-[18px] text-slip-fg',
         className,
       )}
     >
@@ -60,7 +60,7 @@ export function Slip({ slip, band, origin, className }: SlipProps) {
         </p>
       </header>
 
-      <div className="mt-3 border-y border-black py-2 text-center">
+      <div className="mt-3 border-y border-slip-fg py-2 text-center">
         <p className="text-xs uppercase">{t('slip.token')}</p>
         <p data-testid="slip-token" className="font-mono text-token leading-none font-semibold">
           {slip.token}
@@ -81,7 +81,7 @@ export function Slip({ slip, band, origin, className }: SlipProps) {
       <p className="mt-3">{t('slip.watchTv')}</p>
       <p className="mt-1 font-semibold">{t('slip.maxWait', { minutes: slip.maxWaitMinutes })}</p>
 
-      <p lang="hi" className="mt-3 border-t border-dashed border-black pt-2 text-xs leading-5">
+      <p lang="hi" className="mt-3 border-t border-dashed border-slip-fg pt-2 text-xs leading-5">
         {hi('slip.hindiLine', {
           token: slip.token,
           dept: slip.deptNameHi,

@@ -30,6 +30,8 @@
   - Server: the §17 additions below. `npm run e2e -w client` (Playwright, 3 tests, reseeds first). `npm run shots` gained `--login`, `--size` and `--api fail|hang`.
   - Tests: 493 server (9 new), 71 client (41 new).
 
+- **Prompt 5 review fixes (2026-11-18):** (1) Route guards no longer render a blank page: "Checking your session…" while `/auth/me` is pending; any failure other than 401 shows "Couldn't check your session. Retrying…" with Retry now + Sign out, and re-checks every 5 s (`SESSION_RETRY_MS`). AuthProvider exposes `isError`/`refetch`; the guard logic is `sessionGate()` in `lib/auth.ts`. (2) Follow-up auto-tick uses the same name guard as `findDuplicate` (a family member on the same phone isn't ticked). (3) Check-in search refetches on the 60 s live-list interval (`lib/live-query.ts`); §15 socket rooms unchanged. (4) `--slip-bg`/`--slip-fg` tokens for the slip and the QR fill; a test now fails on any raw palette class, hex or rgb() in `src/`. `npm run shots` gained `--auth fail|hang` (forces `/api/auth/me`). Tests: 493 server, 151 client (80 new, most of them the per-file colour scan), 7 e2e (4 new in `e2e/session.spec.ts`).
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -109,8 +111,7 @@
   - **New `GET /visits/emergency/today`** (STAFF, `registerPatient`): `{ items: [{ visitId, at, patient{name,age,gender}, deptCode, redFlags, staffName }] }`, oldest first. `staffName` comes from the REDIRECT_EMERGENCY audit entry.
 - Prompt 5b answers:
   - Slip lane label: URGENT → "Urgent care", PRIORITY/ROUTINE → "General", review → "Reports review" (§13 F1/F2). Band, symptoms and patient details are never printed. Hospital name "AROGYA District Hospital" (§3).
-  - The duplicate warning applies only while the Name field matches the looked-up patient: another name on the same phone is a family member, as in the server's phone + name rule. The server's 409 is the backstop.
-  - Follow-up is auto-ticked (completed visit in that dept within `followUpLookbackDays`) until staff toggle it.
+  - Follow-up is auto-ticked (completed visit in that dept within `followUpLookbackDays`, and the name empty or matching the looked-up patient) until staff toggle it.
   - Gender, department, duration and severity are button radio groups (ChoiceGroup), and the 30 chips are one Tab stop (arrows move, Space toggles). Enter anywhere in the form (the Follow-up checkbox included) = Run triage. Shift+Enter adds a newline in the free text. After triage, focus goes to Confirm (or to the red-flag banner). After Confirm, focus goes to Print.
   - Selected chips and choices are neutral (slate ring + check), not teal; teal stays for primary actions (arogya-ui §2).
   - Editing a triage input after a preview makes the result stale: Confirm is disabled until triage runs again (matches the server's TRIAGE_MISMATCH).
@@ -118,6 +119,12 @@
   - With `llmStatus` SKIPPED there is no summary and no note; FAILED shows "AI fallback used".
   - JWT in localStorage `arogya.token`. Staff screens use a fixed-English `t` (`useStaffT`) whatever the language toggle says.
   - Department codes in tables are in Plex Sans (in Plex Mono, "O" reads as zero).
+
+- **Approved after the Prompt 5 review (2026-11-18):**
+  - Queues: New and Review lanes stack below 1536 px, side by side from 1536 px (approved deviation from §11.2b "two columns").
+  - No department suggestion (§8.2 "may suggest"); not planned.
+  - Duplicate warning shows only when the name matches the looked-up patient; the server 409 is the backstop.
+  - A failed session check that isn't a 401 keeps the token and retries; only a 401 (or Sign out) ends the session.
 
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
@@ -138,13 +145,11 @@
 - Table headers use weight 500, but Devanagari 500 isn't loaded (staff screens are English only).
 - With `llmStatus: OK` the server can't re-derive confidence (the LLM isn't re-run), so it accepts the client's value; and stored reasons cover only what the rules alone found. Prompt 9 should re-check both against the approved LLM additions.
 - If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
-- At 1366 px the Queues page stacks New lane above Review lane: nine columns don't fit in half of 1098 px. They sit side by side from 1536 px (`2xl`). PRD §11.2b says "two columns"; please confirm the stacked layout is acceptable.
-- §8.2 "system may suggest" a department: **not covered**. The preview API has no suggestion.
 - The client duplicate check uses `activeVisitsToday`, which only covers visits dated today. A same-dept REVIEW visit checked in from an earlier date is still blocked, but only by the server's 409 on Confirm (the message is the same).
 - Playwright full-page screenshots show the fixed sidebar cut off at 768 px (a capture artifact); the real page is fine.
 
 ## Next step
-- Review Prompt 5b: `npm run e2e -w client` (needs Mongo; reuses `npm run dev`), and screenshots with `npm run shots -w client -- --login staff1@arogya.demo --size 1366x768 /staff/register /staff/queues /staff/checkin /staff/missed /staff/roster`. Then the Doctor View (§11.3).
+- Doctor View (§11.3). Session-check states: `npm run shots -w client -- --login staff1@arogya.demo --size 1366x768 --api fail --auth fail /staff/register` (or `--auth hang`).
 
 ## Review: Hindi drafts (Prompt 5b)
 Slip and hospital strings in `client/src/i18n/hi.json` are drafts; please review:

@@ -119,6 +119,10 @@
   --tv-panel: var(--color-slate-900);
   --tv-highlight: var(--color-teal-500);
 
+  /* Slip and its QR (§12.3, arogya-ui §3): black on white only, also on screen */
+  --slip-bg: var(--color-white);
+  --slip-fg: var(--color-black);
+
   --radius: 6px;
 }
 
@@ -269,6 +273,9 @@
   --color-tv-border: var(--tv-border);
   --color-tv-panel: var(--tv-panel);
   --color-tv-highlight: var(--tv-highlight);
+
+  --color-slip-bg: var(--slip-bg);
+  --color-slip-fg: var(--slip-fg);
 }
 
 @keyframes fade-in {

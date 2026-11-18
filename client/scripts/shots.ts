@@ -11,6 +11,8 @@
 //                           server on :4000 (`npm run dev -w server`).
 //        --api fail|hang    force the error (HTTP 500) or loading (never answers) state
 //                           for every /api call except /api/auth (arogya-ui §6.4).
+//        --auth fail|hang   the same for the session check (/api/auth/me), to see the
+//                           route guards' error / loading state (use with --login).
 // Run by Node's built-in TypeScript type stripping (Node ≥ 22.18).
 
 import { mkdir } from 'node:fs/promises';
@@ -39,7 +41,14 @@ const sizes = valueOf('--size').map((s) => {
   return { width: w, height: h };
 });
 const apiMode = valueOf('--api')[0];
-const flagValues = new Set([...valueOf('--login'), ...valueOf('--size'), ...valueOf('--api')]);
+const authMode = valueOf('--auth')[0];
+const forced = apiMode ?? authMode; // 'fail' | 'hang' | undefined
+const flagValues = new Set([
+  ...valueOf('--login'),
+  ...valueOf('--size'),
+  ...valueOf('--api'),
+  ...valueOf('--auth'),
+]);
 const routes = args.filter((a) => !a.startsWith('--') && !flagValues.has(a));
 if (routes.length === 0) routes.push('/dev/styleguide');
 const viewports = sizes.length ? sizes : VIEWPORTS;
@@ -94,14 +103,24 @@ try {
             : undefined,
         );
       }
+      if (authMode === 'fail' || authMode === 'hang') {
+        await page.route(
+          (u: URL) => u.pathname === '/api/auth/me',
+          (r) =>
+            authMode === 'fail'
+              ? r.fulfill({ status: 500, json: { error: { code: 'TEST', message: 'Forced' } } })
+              : undefined,
+        );
+      }
       page.on('pageerror', (err) => problems.push(`${route} @${viewport.width}: ${err.message}`));
       page.on('console', (msg) => {
-        if (msg.type() === 'error' && !apiMode)
+        if (msg.type() === 'error' && !forced)
           problems.push(`${route} @${viewport.width}: ${msg.text()}`);
       });
 
-      await page.goto(base + route, { waitUntil: apiMode === 'hang' ? 'load' : 'networkidle' });
-      if (apiMode) await page.waitForTimeout(apiMode === 'fail' ? 8000 : 1000);
+      const hang = apiMode === 'hang' || authMode === 'hang';
+      await page.goto(base + route, { waitUntil: hang ? 'load' : 'networkidle' });
+      if (forced) await page.waitForTimeout(hang ? 1000 : 8000);
       await page.evaluate(async () => {
         await document.fonts.ready;
       });
@@ -113,7 +132,7 @@ try {
       if (overflow > 0)
         problems.push(`${route} @${viewport.width}: page overflows by ${overflow}px`);
 
-      const suffix = apiMode ? `.${apiMode}` : '';
+      const suffix = (apiMode ? `.${apiMode}` : '') + (authMode ? `.auth-${authMode}` : '');
       const file = path.join(
         outDir,
         `${slug(route)}${suffix}@${viewport.width}x${viewport.height}.png`,

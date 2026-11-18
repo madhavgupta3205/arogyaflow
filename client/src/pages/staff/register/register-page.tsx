@@ -104,7 +104,7 @@ export default function RegisterPage() {
   }, [phone]);
 
   // Follow-up auto-tick (§8.2) unless staff changed it by hand.
-  const followUpAuto = shouldAutoFollowUp(lookupData?.recentVisits ?? [], form.dept);
+  const followUpAuto = shouldAutoFollowUp(lookupData, form.dept, form.name);
   const followUp = followUpTouched ? form.followUp : followUpAuto;
 
   const duplicate = findDuplicate(lookupData, form.dept, form.name);

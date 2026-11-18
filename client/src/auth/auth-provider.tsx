@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { onUnauthorized } from '@/api/client';
 import { useMe } from '@/api/queries';
+import { isUnauthorized } from '@/lib/live-query';
 import type { User } from '@/api/types';
 import { AuthContext, type AuthState } from './auth-context';
 import { getToken, setToken } from '@/lib/auth';
@@ -32,10 +33,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [qc],
   );
 
+  const { refetch } = me;
+  const refetchMe = React.useCallback(() => void refetch(), [refetch]);
+
   const value: AuthState = {
     token,
     user: token ? (me.data ?? null) : null,
-    checking: token !== null && me.isPending,
+    isError: token !== null && me.isError && !isUnauthorized(me.error),
+    refetch: refetchMe,
     signIn,
     signOut,
   };
