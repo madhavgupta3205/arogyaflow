@@ -78,6 +78,7 @@ export default function DoctorPage() {
           left={
             <QueuePanel
               me={me}
+              roster={roster.data}
               queue={queue}
               deptName={deptName ?? ''}
               doctorName={doctorName}

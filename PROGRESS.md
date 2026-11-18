@@ -41,6 +41,19 @@
   - **Fix:** `cn()` now knows the custom type scale (`text-public`, `text-table`, …). tailwind-merge was reading these as colours and dropping the real text colour, e.g. the white label of a `size="touch"` button.
   - **Tests:** 498 server (5 new), 194 client (43 new), 8 e2e (`e2e/doctor-view.spec.ts` new).
 
+- **Prompt 6 review fixes (2026-11-18):**
+  1. Review lane "Yours" / "Reserved for …" use the server's §7.3/E8 rule (`reservationHolds` in `lib/doctor.ts`): the preferred doctor must be on today's roster and not OFF_DUTY (BREAK keeps it). The page passes the roster in.
+  2. Triage card: "Changed by staff" and its reason only when `triage.changedByStaff`. Any other difference reads "Band now Urgent · Suggested Routine" (`triageBandNote`).
+  3. Change band: new §4.2 scope `ownPatient`. A DOCTOR may change the band only on their own CALLED/IN_CONSULT patient, otherwise 403 (`NOT_YOUR_PATIENT`). Staff unchanged.
+  4. Review screen has the case summary slot and the expandable History (§8A.2).
+  5. Earlier reviews of the visit show read-only. Review notes/advice are appended on the server under "Review — 19 Nov, 10:42" (`services/visits/reviewNotes.ts`); the first review gets a heading too.
+  6. Order tests and Refer save `chiefComplaint`, `notes`, `advice` from the screen (see §17 additions).
+  7. Toasts sit top-right under the top bar.
+  8. Slot copy: "Fused MRI + PET view appears here for neuro reviews", "Case history summary appears here".
+  9. E2E: Order more tests and Refer from the review screen, the second review, toast position.
+  - Hands-on check of the Staff Desk passed. Hindi drafts (Prompt 5b) reviewed and approved.
+  - **Tests:** 507 server (9 new), 199 client (5 new), 8 e2e (doctor-view extended).
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -121,6 +134,8 @@
 - **§17 additions (Prompt 6, approved 2026-11-18).** STAFF/DOCTOR routes only; public routes and socket payloads gain none of them (tested in `routes/doctorView.test.ts`):
   - `GET /roster/today` rows: **`currentVisitId`** (the doctor's CALLED/IN_CONSULT visit) and **`seenToday`**. `seenToday` = today's CALL_NEXT + CALL_SPECIFIC audit entries by that doctor, minus NOT_HERE, minus a patient still CALLED (definition (a): consults started today, so a review counts again).
   - `GET /queues/:dept` rows: **`topReason`** (`triage.reasons[0]`, else null).
+  - `POST /visits/:id/order-tests` and `POST /visits/:id/refer` also accept **`chiefComplaint`, `notes`, `advice`** (optional, same limits as complete). They go to `consult` (NEW lane) or `review` (REVIEW lane; appended, dated). Refer's `note` is still the referral note.
+  - Review notes/advice (complete, order-tests, refer) are appended under a dated heading; earlier reviews are never overwritten.
 - Prompt 5b answers:
   - Slip lane label: URGENT → "Urgent care", PRIORITY/ROUTINE → "General", review → "Reports review" (§13 F1/F2). Band, symptoms and patient details are never printed. Hospital name "AROGYA District Hospital" (§3).
   - Follow-up is auto-ticked (completed visit in that dept within `followUpLookbackDays`, and the name empty or matching the looked-up patient) until staff toggle it.
@@ -168,15 +183,15 @@
 - If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
 - The client duplicate check uses `activeVisitsToday`, which only covers visits dated today. A same-dept REVIEW visit checked in from an earlier date is still blocked, but only by the server's 409 on Confirm (the message is the same).
 - Playwright full-page screenshots show the fixed sidebar cut off at 768 px (a capture artifact); the real page is fine.
-- §17.5 `order-tests` and `refer` take only `notes` / `note`. Before Order tests, the dialog's clinical notes are prefilled with "Chief complaint: …" plus the clinical notes typed on screen, so nothing typed is lost, but `consult.chiefComplaint` stays empty on that visit. Advice typed before Order tests or Refer is not saved. A Refer saves none of the consult fields (only the referral note).
-- Toasts sit bottom-right for 5 s and can cover the last action-bar button (Refer / Change band) for that time.
+- Toasts (top-right, 5 s) can briefly cover the right end of the patient header (the band chip) when several stack up.
+- Seeded review notes have no dated heading (only new reviews get one).
 - The Doctor View needs the doctor on today's roster; otherwise it shows "You are not on today's roster" and no queue.
 
 ## Next step
 - Diagnostics Desk (§11.4). Doctor View shots: `npm run e2e -w client -- e2e/doctor-view.spec.ts` (saves `.shots/doctor-*.png`); error state: `npm run shots -w client -- --login anil@arogya.demo --size 1366x768 --viewport --api fail /doctor`.
 
-## Review: Hindi drafts (Prompt 5b)
-Slip and hospital strings in `client/src/i18n/hi.json` are drafts; please review:
+## Review: Hindi drafts (Prompt 5b) — approved 2026-11-18
+Slip and hospital strings in `client/src/i18n/hi.json` (reviewed and approved):
 - Hospital: आरोग्य ज़िला अस्पताल
 - Lane labels: तत्काल देखभाल (Urgent care) · सामान्य (General) · रिपोर्ट दिखाना (Reports review)
 - Estimates: अगली बारी आपकी है (you are next) · अभी कोई डॉक्टर उपलब्ध नहीं (paused) · {{low}}–{{high}} मिनट

@@ -309,10 +309,11 @@ export function useCompleteVisit() {
 export function useOrderTests() {
   const invalidate = useInvalidateDoctor();
   return useMutation({
-    mutationFn: (v: { id: string; tests: { testKey: string; note?: string }[]; notes?: string }) =>
+    // §17 addition (Prompt 6 review): also saves the consult/review fields typed on screen.
+    mutationFn: (v: { id: string; tests: { testKey: string; note?: string }[] } & VisitNotes) =>
       apiFetch<{ visit: Visit }>(`/visits/${v.id}/order-tests`, {
         method: 'POST',
-        body: { tests: v.tests, ...(v.notes ? { notes: v.notes } : {}) },
+        body: { tests: v.tests, ...notesBody(v) },
       }),
     onSettled: invalidate,
   });
@@ -321,10 +322,12 @@ export function useOrderTests() {
 export function useRefer() {
   const invalidate = useInvalidateDoctor();
   return useMutation({
-    mutationFn: (v: { id: string; targetDept: DeptCode; note: string; band: Band }) =>
+    mutationFn: (
+      v: { id: string; targetDept: DeptCode; note: string; band: Band } & { screen: VisitNotes },
+    ) =>
       apiFetch<{ visit: Visit }>(`/visits/${v.id}/refer`, {
         method: 'POST',
-        body: { targetDept: v.targetDept, note: v.note, band: v.band },
+        body: { targetDept: v.targetDept, note: v.note, band: v.band, ...notesBody(v.screen) },
       }),
     onSettled: invalidate,
   });

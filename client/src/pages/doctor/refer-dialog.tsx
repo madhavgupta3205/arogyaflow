@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { errorMessage } from '@/api/client';
 import { useDepartments, useRefer } from '@/api/queries';
+import type { VisitNotes } from '@/api/types';
 import { BandSelector } from '@/components/band-selector';
 import { ChoiceGroup } from '@/components/choice-group';
 import { Notice } from '@/components/page-state';
@@ -29,6 +30,8 @@ export interface ReferTarget {
   token: string;
   deptCode: DeptCode;
   band: Band;
+  /** What the doctor typed on the consult/review screen, saved with the referral. */
+  screen: VisitNotes;
 }
 
 export function ReferDialog({
@@ -68,7 +71,7 @@ function ReferForm({ target, onClose }: { target: ReferTarget; onClose: () => vo
     setErrors(next);
     if (!dept || next.note) return;
     refer.mutate(
-      { id: target.id, targetDept: dept, note: note.trim(), band },
+      { id: target.id, targetDept: dept, note: note.trim(), band, screen: target.screen },
       {
         onSuccess: () => {
           toast({

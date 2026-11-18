@@ -10,6 +10,7 @@ import {
   orderReviewLane,
   referTargets,
   resultFilePath,
+  triageBandNote,
   visitToken,
 } from './doctor';
 import { doctorRooms } from './socket-invalidation';
@@ -56,6 +57,11 @@ function roster(over: Partial<RosterRow> = {}): RosterRow {
   };
 }
 
+const ON_DUTY = new Map([
+  ['me', 'AVAILABLE'],
+  ['other', 'AVAILABLE'],
+] as const);
+
 describe('orderReviewLane (§7.3, §11.3 "Yours")', () => {
   it('puts reviews reserved to me first, keeping server order inside each group', () => {
     const rows = [
@@ -64,7 +70,7 @@ describe('orderReviewLane (§7.3, §11.3 "Yours")', () => {
       row('3', { preferredDoctorId: 'other', reviewReservedUntil: LATER }),
       row('4', { preferredDoctorId: 'me', reviewReservedUntil: LATER }),
     ];
-    const out = orderReviewLane(rows, 'me', NOW);
+    const out = orderReviewLane(rows, 'me', NOW, ON_DUTY);
     expect(out.map((r) => r.id)).toEqual(['2', '4', '1', '3']);
     expect(out.map((r) => r.yours)).toEqual([true, true, false, false]);
     expect(out.map((r) => r.reservedForOther)).toEqual([false, false, false, true]);
@@ -75,6 +81,7 @@ describe('orderReviewLane (§7.3, §11.3 "Yours")', () => {
       [row('1', { preferredDoctorId: 'me', reviewReservedUntil: EARLIER })],
       'me',
       NOW,
+      ON_DUTY,
     );
     expect(out[0]).toMatchObject({ yours: false, reservedForOther: false });
   });
@@ -84,6 +91,32 @@ describe('orderReviewLane (§7.3, §11.3 "Yours")', () => {
       [row('1', { preferredDoctorId: 'me', reviewReservedUntil: LATER })],
       null,
       NOW,
+      ON_DUTY,
+    );
+    expect(out[0]).toMatchObject({ yours: false, reservedForOther: true });
+  });
+
+  it('E8: preferred doctor OFF_DUTY or not on the roster → neither Yours nor reserved', () => {
+    const rows = [
+      row('1', { preferredDoctorId: 'me', reviewReservedUntil: LATER }),
+      row('2', { preferredDoctorId: 'other', reviewReservedUntil: LATER }),
+      row('3', { preferredDoctorId: 'ghost', reviewReservedUntil: LATER }),
+    ];
+    const status = new Map([
+      ['me', 'OFF_DUTY'],
+      ['other', 'OFF_DUTY'],
+    ] as const);
+    const out = orderReviewLane(rows, 'me', NOW, status);
+    expect(out.map((r) => r.id)).toEqual(['1', '2', '3']);
+    for (const r of out) expect(r).toMatchObject({ yours: false, reservedForOther: false });
+  });
+
+  it('BREAK keeps the reservation (§7.3)', () => {
+    const out = orderReviewLane(
+      [row('1', { preferredDoctorId: 'other', reviewReservedUntil: LATER })],
+      'me',
+      NOW,
+      new Map([['other', 'BREAK']] as const),
     );
     expect(out[0]).toMatchObject({ yours: false, reservedForOther: true });
   });
@@ -193,5 +226,35 @@ describe('visitToken', () => {
     expect(visitToken({ lane: 'NEW', token: 'M-004', reviewToken: 'MR-001' })).toBe('M-004');
     expect(visitToken({ lane: 'REVIEW', token: 'M-004', reviewToken: 'MR-001' })).toBe('MR-001');
     expect(visitToken({ lane: 'REVIEW', token: 'M-004' })).toBe('M-004');
+  });
+});
+
+describe('triageBandNote (§11.3 triage card)', () => {
+  it('"Changed by staff" with the reason only when changedByStaff is set', () => {
+    expect(
+      triageBandNote(
+        { changedByStaff: true, changeReason: 'Looks unwell', suggestedBand: 'ROUTINE' },
+        'URGENT',
+      ),
+    ).toEqual({ kind: 'changedByStaff', reason: 'Looks unwell' });
+  });
+
+  it('a later band change (not by staff at registration) is neutral and drops the reason', () => {
+    expect(
+      triageBandNote(
+        {
+          changedByStaff: false,
+          changeReason: 'Doctor: chest pain on exam',
+          suggestedBand: 'ROUTINE',
+        },
+        'URGENT',
+      ),
+    ).toEqual({ kind: 'changed' });
+  });
+
+  it('same band, not changed → As suggested', () => {
+    expect(
+      triageBandNote({ changedByStaff: false, suggestedBand: 'PRIORITY' }, 'PRIORITY'),
+    ).toEqual({ kind: 'asSuggested' });
   });
 });

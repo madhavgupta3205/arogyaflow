@@ -96,6 +96,7 @@ describe('§17.4 / §17.5 visit actions', () => {
     expect(
       (await post(`/visits/${id}/band`, h.tokens.staff, { band: 'URGENT', reason: '  ' })).status,
     ).toBe(400);
+    await post('/queues/next', h.tokens.m1); // a doctor changes the band of their own patient
     events.length = 0;
     const r = await post(`/visits/${id}/band`, h.tokens.m1, {
       band: 'URGENT',

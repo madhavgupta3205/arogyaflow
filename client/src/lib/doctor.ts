@@ -2,7 +2,7 @@
 // right-panel screen to show, phone masking, the chief-complaint prefill and refer targets.
 import type { QueueRow, QueueView, RosterRow, Visit } from '@/api/types';
 import en from '@/i18n/en.json';
-import type { ChipKey, DeptCode, Duration, Severity } from './domain';
+import type { ChipKey, DeptCode, DoctorStatus, Duration, Severity } from './domain';
 
 export interface ReviewRow extends QueueRow {
   /** Reserved to this doctor right now (§7.3), shown as "Yours". */
@@ -11,21 +11,42 @@ export interface ReviewRow extends QueueRow {
   reservedForOther: boolean;
 }
 
-function reservedNow(r: QueueRow, now: Date): boolean {
-  return r.reviewReservedUntil !== null && new Date(r.reviewReservedUntil) > now;
+/**
+ * §7.3 / E8 (same rule as the server's `isReviewCallableBy`): a reservation holds only while
+ * it hasn't ended AND the preferred doctor is on today's roster and not OFF_DUTY (BREAK keeps
+ * it). `rosterStatus` maps doctorId → today's roster status (missing = not rostered).
+ */
+export function reservationHolds(
+  r: Pick<QueueRow, 'preferredDoctorId' | 'reviewReservedUntil'>,
+  now: Date,
+  rosterStatus: ReadonlyMap<string, DoctorStatus>,
+): boolean {
+  if (!r.preferredDoctorId || r.reviewReservedUntil === null) return false;
+  if (new Date(r.reviewReservedUntil) <= now) return false;
+  const status = rosterStatus.get(r.preferredDoctorId);
+  return status !== undefined && status !== 'OFF_DUTY';
+}
+
+/** doctorId → today's roster status, for `orderReviewLane`. */
+export function rosterStatusMap(
+  roster: readonly Pick<RosterRow, 'doctorId' | 'status'>[] | undefined,
+): Map<string, DoctorStatus> {
+  return new Map((roster ?? []).map((r) => [r.doctorId, r.status]));
 }
 
 /**
  * §11.3 "reserved-to-me first, marked Yours": rows reserved to me keep their server
  * order (oldest check-in first, §7.3) and go to the top; the rest follow in server order.
+ * A reservation that no longer holds (§7.3/E8) is neither Yours nor reserved for another.
  */
 export function orderReviewLane(
   rows: readonly QueueRow[],
   myDoctorId: string | null,
   now: Date,
+  rosterStatus: ReadonlyMap<string, DoctorStatus>,
 ): ReviewRow[] {
   const tagged = rows.map((r) => {
-    const reserved = reservedNow(r, now);
+    const reserved = reservationHolds(r, now, rosterStatus);
     const mine = reserved && myDoctorId !== null && r.preferredDoctorId === myDoctorId;
     return { ...r, yours: mine, reservedForOther: reserved && !mine };
   });
@@ -103,6 +124,24 @@ export function chiefComplaintPrefill(triage: {
     .join(' · ');
   const free = triage.freeText?.trim();
   return [head, free].filter(Boolean).join('\n');
+}
+
+export type BandNote =
+  { kind: 'asSuggested' } | { kind: 'changedByStaff'; reason: string | null } | { kind: 'changed' };
+
+/**
+ * §11.3 triage card band line. "Changed by staff" (and its reason) only when the triage
+ * record says staff changed it at registration (`changedByStaff`); any other difference
+ * from the suggestion (e.g. a later Change band) gets neutral wording, "Band now …".
+ */
+export function triageBandNote(
+  triage: Pick<Visit['triage'], 'changedByStaff' | 'changeReason' | 'suggestedBand'>,
+  band: Visit['band'],
+): BandNote {
+  if (triage.changedByStaff) {
+    return { kind: 'changedByStaff', reason: triage.changeReason?.trim() || null };
+  }
+  return triage.suggestedBand === band ? { kind: 'asSuggested' } : { kind: 'changed' };
 }
 
 /** §7.6: the target department must differ from the current one. */

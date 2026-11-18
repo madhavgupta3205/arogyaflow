@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { errorMessage } from '@/api/client';
 import { useCatalogue, useOrderTests, useSettings } from '@/api/queries';
+import type { VisitNotes } from '@/api/types';
 import { ErrorState, LoadingLines, Notice } from '@/components/page-state';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -26,6 +27,11 @@ export interface OrderTarget {
   token: string;
   /** Prefill for the clinical notes (what the doctor typed on the screen). */
   notes: string;
+  /** The other screen fields, saved with the order (consult: chief complaint + advice;
+   *  review: advice). */
+  screen: Omit<VisitNotes, 'notes'>;
+  /** From the review screen: the notes field is the review notes. */
+  review?: boolean;
 }
 
 export function OrderTestsDialog({
@@ -78,7 +84,7 @@ function OrderTestsForm({ target, onClose }: { target: OrderTarget; onClose: () 
         return note ? { testKey: c.key, note } : { testKey: c.key };
       });
     order.mutate(
-      { id: target.id, tests, notes: notes.trim() },
+      { id: target.id, tests, ...target.screen, notes },
       {
         onSuccess: () => {
           toast({
@@ -156,7 +162,10 @@ function OrderTestsForm({ target, onClose }: { target: OrderTarget; onClose: () 
           </ul>
         )}
       </fieldset>
-      <Field label={t('doctor.orderTests.notes')} hint={t('common.optional')}>
+      <Field
+        label={target.review ? t('doctor.review.fields.notes') : t('doctor.orderTests.notes')}
+        hint={t('common.optional')}
+      >
         <Textarea
           value={notes}
           maxLength={4000}

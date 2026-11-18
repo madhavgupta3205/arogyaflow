@@ -86,6 +86,54 @@ describe("roster: doctors change only their own status ('ownStatus')", () => {
   });
 });
 
+describe("band change: doctors only on their own CALLED / IN_CONSULT patient ('ownPatient')", () => {
+  it("another dept's waiting patient → 403; band unchanged, nothing audited", async () => {
+    const id = (await registerViaApi(h.tokens.staff, { dept: 'N' })).body.visit._id;
+    const r = await post(`/visits/${id}/band`, h.tokens.m1, {
+      band: 'URGENT',
+      reason: 'Looks bad',
+    });
+    expect(r.status).toBe(403);
+    expect((await Visit.findById(id).lean())!.band).toBe('PRIORITY');
+    expect(await AuditLog.countDocuments({ action: 'BAND_CHANGED' })).toBe(0);
+  });
+
+  it('own dept but WAITING, or called by another doctor → 403', async () => {
+    const id = (await registerViaApi(h.tokens.staff)).body.visit._id;
+    const body = { band: 'URGENT', reason: 'Looks bad' };
+    expect((await post(`/visits/${id}/band`, h.tokens.m1, body)).status).toBe(403);
+    await post('/queues/next', h.tokens.m2);
+    const r = await post(`/visits/${id}/band`, h.tokens.m1, body);
+    expect(r.status).toBe(403);
+    expect(r.body.error.code).toBe('NOT_YOUR_PATIENT');
+  });
+
+  it('own CALLED and IN_CONSULT patient → 200', async () => {
+    const id = (await registerViaApi(h.tokens.staff)).body.visit._id;
+    await post('/queues/next', h.tokens.m1);
+    expect(
+      (await post(`/visits/${id}/band`, h.tokens.m1, { band: 'URGENT', reason: 'Looks bad' }))
+        .status,
+    ).toBe(200);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    const r = await post(`/visits/${id}/band`, h.tokens.m1, { band: 'ROUTINE', reason: 'Settled' });
+    expect(r.status).toBe(200);
+    expect(r.body.visit.band).toBe('ROUTINE');
+  });
+
+  it('staff keep full access: any waiting patient in any dept', async () => {
+    const id = (await registerViaApi(h.tokens.staff, { dept: 'N' })).body.visit._id;
+    const r = await post(`/visits/${id}/band`, h.tokens.staff, {
+      band: 'URGENT',
+      reason: 'Looks bad',
+    });
+    expect(r.status).toBe(200);
+    expect(
+      (await post(`/visits/${id}/band`, h.tokens.tech, { band: 'ROUTINE', reason: 'x' })).status,
+    ).toBe(403);
+  });
+});
+
 describe("stats / audit: doctors read their own dept only ('ownDept')", () => {
   beforeEach(async () => {
     await registerViaApi(h.tokens.staff, { finalBand: 'URGENT', changeReason: 'M reason' });

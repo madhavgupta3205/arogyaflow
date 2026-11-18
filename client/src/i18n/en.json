@@ -517,6 +517,7 @@
         "finalBand": "Band",
         "suggested": "Suggested {{band}}",
         "changedByStaff": "Changed by staff",
+        "bandNow": "Band now {{band}}",
         "changeReason": "Reason: {{reason}}",
         "asSuggested": "As suggested",
         "reasons": "Reasons",
@@ -563,6 +564,7 @@
     },
     "review": {
       "firstConsult": "First consult",
+      "earlierReviews": "Earlier reviews",
       "noFirstNotes": "No notes from the first consult",
       "tests": "Tests",
       "noTests": "No tests on this visit",
@@ -614,11 +616,11 @@
     "slots": {
       "fusion": {
         "title": "Image fusion viewer",
-        "detail": "Not built yet. MRI + PET fusion is added in Prompt 10."
+        "detail": "Fused MRI + PET view appears here for neuro reviews"
       },
       "summary": {
         "title": "Case history summary",
-        "detail": "Not built yet. The AI case summary is added in Prompt 12."
+        "detail": "Case history summary appears here"
       }
     },
     "unsaved": "Unsaved notes stay on this screen until you complete, order tests or refer."

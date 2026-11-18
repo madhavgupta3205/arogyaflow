@@ -5,7 +5,7 @@ import { PERMISSION_KEYS, can, type Actor, type Permission, type Scope } from '.
 const MATRIX: Record<Permission, [Scope | null, Scope | null, Scope | null, Scope | null]> = {
   registerPatient: ['all', null, null, null],
   redirectEmergency: ['all', null, null, null],
-  changeBand: ['all', 'all', null, null],
+  changeBand: ['all', 'ownPatient', null, null],
   checkInReview: ['all', null, null, null],
   rejoinMissed: ['all', null, null, null],
   editRoster: ['all', 'ownStatus', null, null],

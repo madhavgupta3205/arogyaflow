@@ -38,7 +38,7 @@ export function ActivePanel({
     case 'consult':
       return <ConsultPanel key={id} detail={detail} doctorName={doctorName} />;
     case 'review':
-      return <ReviewPanel key={id} detail={detail} />;
+      return <ReviewPanel key={id} detail={detail} doctorName={doctorName} />;
     default:
       return <Empty />;
   }

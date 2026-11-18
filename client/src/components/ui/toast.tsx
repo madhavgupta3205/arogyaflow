@@ -6,6 +6,8 @@ import en from '@/i18n/en.json';
 
 // Radix Toast (from the installed radix-ui package) with a tiny module store.
 // Usage: mount <Toaster /> once, then call toast({ title, description, tone }).
+// Placement: top-right, just under the 52 px top bar, so a toast never covers the
+// bottom action bars (Complete / Order tests / Refer / Change band).
 
 export type ToastTone = 'neutral' | 'success' | 'error';
 
@@ -98,7 +100,7 @@ export function Toaster() {
           </ToastPrimitive.Close>
         </ToastPrimitive.Root>
       ))}
-      <ToastPrimitive.Viewport className="fixed right-0 bottom-0 z-[100] flex w-full max-w-[400px] flex-col gap-2 p-4 outline-none" />
+      <ToastPrimitive.Viewport className="fixed top-[52px] right-0 z-[100] flex w-full max-w-[400px] flex-col gap-2 p-4 outline-none" />
     </ToastPrimitive.Provider>
   );
 }

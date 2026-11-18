@@ -57,15 +57,6 @@ export function ConsultPanel({
     );
   }
 
-  // §17.5 order-tests takes `notes` only: the dialog starts from what is on screen
-  // (chief complaint + clinical notes) so nothing typed is lost silently.
-  const orderNotesPrefill = [
-    chief.trim() ? `${t('doctor.consult.fields.chiefComplaint')}: ${chief.trim()}` : '',
-    notes.trim(),
-  ]
-    .filter(Boolean)
-    .join('\n\n');
-
   return (
     <div className="flex min-h-full flex-col" data-testid="consult-panel">
       <PatientHeader visit={visit} patient={patient} />
@@ -110,7 +101,14 @@ export function ConsultPanel({
         <Button
           variant="outline"
           disabled={complete.isPending}
-          onClick={() => setOrderTarget({ id: visit._id, token, notes: orderNotesPrefill })}
+          onClick={() =>
+            setOrderTarget({
+              id: visit._id,
+              token,
+              notes,
+              screen: { chiefComplaint: chief, advice },
+            })
+          }
         >
           {t('doctor.consult.actions.orderTests')}
         </Button>
@@ -118,7 +116,13 @@ export function ConsultPanel({
           variant="outline"
           disabled={complete.isPending}
           onClick={() =>
-            setReferTarget({ id: visit._id, token, deptCode: visit.deptCode, band: visit.band })
+            setReferTarget({
+              id: visit._id,
+              token,
+              deptCode: visit.deptCode,
+              band: visit.band,
+              screen: { chiefComplaint: chief, notes, advice },
+            })
           }
         >
           {t('doctor.consult.actions.refer')}

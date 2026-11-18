@@ -418,7 +418,7 @@ describe('T14 / T15 — review consult', () => {
     const v = await reviewInConsult();
     const c = await completeConsult(ctx(h.m1, at('11:05')), v._id, { notes: 'sugar normal' });
     expect(c).toMatchObject({ status: 'COMPLETED', outcome: 'TREATED' });
-    expect(c.review?.notes).toBe('sugar normal');
+    expect(c.review?.notes).toBe('Review — 16 Nov, 11:05\nsugar normal');
   });
 
   it('E18: more tests during review → loop repeats, validity reset, new review token next check-in', async () => {

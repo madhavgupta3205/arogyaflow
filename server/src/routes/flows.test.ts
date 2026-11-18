@@ -187,7 +187,7 @@ describe('flow 2: order tests → upload → reports ready → check-in → revi
     expect(done.body.visit).toMatchObject({
       status: 'COMPLETED',
       outcome: 'TREATED',
-      review: { notes: 'Reports normal' },
+      review: { notes: 'Review — 17 Nov, 10:00\nReports normal' }, // dated entry (appends on a 2nd review)
     });
   });
 
@@ -551,5 +551,78 @@ describe('§8.9 / E12 reasons pass through POST /visits', () => {
     expect(r.status).toBe(201);
     expect(r.body.visit).toMatchObject({ status: 'COMPLETED', outcome: 'EMERGENCY' });
     expect(r.body.visit.token).toBeUndefined();
+  });
+});
+
+describe('Order tests / Refer save the screen fields; reviews append (Prompt 6 review)', () => {
+  const screen = { chiefComplaint: 'Fever 3 days', notes: 'Chest clear', advice: 'Fluids' };
+
+  async function inConsult(phone: string) {
+    const id = (await registerViaApi(h.tokens.staff, { phone })).body.visit._id as string;
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    return id;
+  }
+
+  async function toReview(id: string) {
+    const orders = (await TestOrder.find({ visitId: id, status: 'ORDERED' }).lean()) ?? [];
+    for (const o of orders) await upload(o._id.toString(), PDF, 'r.pdf');
+    await post(`/visits/${id}/check-in`, h.tokens.staff);
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+  }
+
+  it('order-tests saves chiefComplaint, notes and advice to consult', async () => {
+    const id = await inConsult('9811100031');
+    const r = await post(`/visits/${id}/order-tests`, h.tokens.m1, {
+      tests: [{ testKey: 'CBC' }],
+      ...screen,
+    });
+    expect(r.status).toBe(200);
+    expect((await Visit.findById(id).lean())!.consult).toMatchObject(screen);
+  });
+
+  it('refer saves chiefComplaint, notes and advice to consult (the referral note stays in the audit)', async () => {
+    const id = await inConsult('9811100032');
+    const r = await post(`/visits/${id}/refer`, h.tokens.m1, {
+      targetDept: 'N',
+      note: 'Needs neuro opinion',
+      ...screen,
+    });
+    expect(r.status).toBe(200);
+    expect((await Visit.findById(id).lean())!.consult).toMatchObject(screen);
+  });
+
+  it('a second review appends under a dated heading; Order more tests and Refer from a review save too', async () => {
+    const id = await inConsult('9811100033');
+    await post(`/visits/${id}/order-tests`, h.tokens.m1, { tests: [{ testKey: 'CBC' }] });
+    await toReview(id); // 10:00 IST
+
+    // First review → Order more tests (T15) with the review fields.
+    await post(`/visits/${id}/order-tests`, h.tokens.m1, {
+      tests: [{ testKey: 'LFT' }],
+      notes: 'CBC normal',
+      advice: 'Repeat LFT',
+    });
+    let v = (await Visit.findById(id).lean())!;
+    expect(v.review).toMatchObject({
+      notes: 'Review — 16 Nov, 10:00\nCBC normal',
+      advice: 'Review — 16 Nov, 10:00\nRepeat LFT',
+    });
+
+    // Second review → Refer: earlier review kept, new entry appended.
+    clock.set(at('11:30'));
+    await toReview(id);
+    const r = await post(`/visits/${id}/refer`, h.tokens.m1, {
+      targetDept: 'O',
+      note: 'Ortho opinion',
+      notes: 'LFT normal',
+    });
+    expect(r.status).toBe(200);
+    v = (await Visit.findById(id).lean())!;
+    expect(v.review!.notes).toBe(
+      'Review — 16 Nov, 10:00\nCBC normal\n\nReview — 16 Nov, 11:30\nLFT normal',
+    );
+    expect(v.review!.advice).toBe('Review — 16 Nov, 10:00\nRepeat LFT'); // not sent → unchanged
   });
 });

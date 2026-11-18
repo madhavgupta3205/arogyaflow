@@ -14,7 +14,7 @@ import {
 import { toast } from '@/components/ui/toast';
 import { useNow } from '@/hooks/use-socket';
 import { useStaffT } from '@/i18n/use-staff-t';
-import { callNextBlock, orderReviewLane, type ReviewRow } from '@/lib/doctor';
+import { callNextBlock, orderReviewLane, rosterStatusMap, type ReviewRow } from '@/lib/doctor';
 import { formatClock } from '@/lib/format';
 import { rowTags } from '@/lib/queue';
 import { cn } from '@/lib/utils';
@@ -25,12 +25,15 @@ import { cn } from '@/lib/utils';
 
 export function QueuePanel({
   me,
+  roster,
   queue,
   deptName,
   doctorName,
   onCallSpecific,
 }: {
   me: RosterRow | null;
+  /** Today's roster (all doctors): a reservation holds only while its doctor is on duty. */
+  roster: readonly RosterRow[] | undefined;
   queue: ReturnType<typeof useQueue>;
   deptName: string;
   doctorName: (id: string) => string | null;
@@ -41,7 +44,9 @@ export function QueuePanel({
   const callNext = useCallNext();
   const block = callNextBlock(me);
   const view = queue.data;
-  const reviews = view ? orderReviewLane(view.reviewLane, me?.doctorId ?? null, now) : [];
+  const reviews = view
+    ? orderReviewLane(view.reviewLane, me?.doctorId ?? null, now, rosterStatusMap(roster))
+    : [];
 
   function onCallNext() {
     callNext.mutate(undefined, {

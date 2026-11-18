@@ -2,7 +2,7 @@ import * as React from 'react';
 import type { Patient, Visit } from '@/api/types';
 import { AiTag, BandChip, ConfidenceBadge, LaneChip, TagChip } from '@/components/chips';
 import { useStaffT } from '@/i18n/use-staff-t';
-import { maskPhone, visitToken } from '@/lib/doctor';
+import { maskPhone, triageBandNote, visitToken } from '@/lib/doctor';
 import { rowTags } from '@/lib/queue';
 import { cn } from '@/lib/utils';
 
@@ -103,22 +103,27 @@ export function Fact({
 export function TriageCard({ visit }: { visit: Visit }) {
   const t = useStaffT();
   const tr = visit.triage;
-  const changed = tr.changedByStaff || tr.suggestedBand !== visit.band;
+  const note = triageBandNote(tr, visit.band);
+  const suggested = t('doctor.consult.triage.suggested', {
+    band: t(`domain.band.${tr.suggestedBand}`),
+  });
   return (
     <Region title={t('doctor.consult.triage.title')} testId="triage-card">
       <Facts>
         <Fact label={t('doctor.consult.triage.finalBand')}>
           <span className="flex flex-wrap items-center gap-2">
             <BandChip band={visit.band} />
-            <span className="text-table text-muted-foreground">
-              {changed
-                ? `${t('doctor.consult.triage.changedByStaff')} · ${t('doctor.consult.triage.suggested', { band: t(`domain.band.${tr.suggestedBand}`) })}`
-                : t('doctor.consult.triage.asSuggested')}
+            <span className="text-table text-muted-foreground" data-testid="band-note">
+              {note.kind === 'changedByStaff'
+                ? `${t('doctor.consult.triage.changedByStaff')} · ${suggested}`
+                : note.kind === 'changed'
+                  ? `${t('doctor.consult.triage.bandNow', { band: t(`domain.band.${visit.band}`) })} · ${suggested}`
+                  : t('doctor.consult.triage.asSuggested')}
             </span>
           </span>
-          {changed && tr.changeReason ? (
+          {note.kind === 'changedByStaff' && note.reason ? (
             <span className="mt-0.5 block text-table text-muted-foreground">
-              {t('doctor.consult.triage.changeReason', { reason: tr.changeReason })}
+              {t('doctor.consult.triage.changeReason', { reason: note.reason })}
             </span>
           ) : null}
         </Fact>

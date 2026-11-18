@@ -12,14 +12,23 @@ import { toast } from '@/components/ui/toast';
 import { useStaffT } from '@/i18n/use-staff-t';
 import { visitToken } from '@/lib/doctor';
 import { OrderTestsDialog, type OrderTarget } from './order-tests-dialog';
+import { PatientHistory } from './patient-history';
 import { ReferDialog, type ReferTarget } from './refer-dialog';
 import { ActionBar, Fact, Facts, PatientHeader, Region } from './visit-parts';
 
-// §11.3 Review screen (REVIEW lane): the original consult notes, the test list with result
-// files (open/preview), the fusion viewer slot (Prompt 10), review notes and advice;
+// §11.3 Review screen (REVIEW lane): the original consult notes, earlier reviews of this
+// visit (read-only; a new review is appended under a dated heading by the server), the test
+// list with result files (open/preview), the fusion viewer slot, the case summary slot and
+// patient History (§8A.2), review notes and advice;
 // Complete · Order more tests (T15 → TESTS_PENDING again) · Refer.
 
-export function ReviewPanel({ detail }: { detail: VisitDetail }) {
+export function ReviewPanel({
+  detail,
+  doctorName,
+}: {
+  detail: VisitDetail;
+  doctorName: (id: string) => string | null;
+}) {
   const t = useStaffT();
   const catalogue = useCatalogue();
   const { visit, patient, tests } = detail;
@@ -31,6 +40,8 @@ export function ReviewPanel({ detail }: { detail: VisitDetail }) {
   const complete = useCompleteVisit();
   const first = visit.consult ?? {};
   const hasFirst = Boolean(first.chiefComplaint || first.notes || first.advice);
+  const earlier = visit.review ?? {};
+  const hasEarlier = Boolean(earlier.notes?.trim() || earlier.advice?.trim());
   const testName = (key: string) => catalogue.data?.find((c) => c.key === key)?.name ?? key;
 
   function onComplete() {
@@ -76,6 +87,23 @@ export function ReviewPanel({ detail }: { detail: VisitDetail }) {
             <p className="text-table text-muted-foreground">{t('doctor.review.noFirstNotes')}</p>
           )}
         </Region>
+
+        {hasEarlier ? (
+          <Region title={t('doctor.review.earlierReviews')} testId="earlier-reviews">
+            <Facts>
+              {earlier.notes?.trim() ? (
+                <Fact label={t('doctor.review.fields.notes')} wide>
+                  {earlier.notes}
+                </Fact>
+              ) : null}
+              {earlier.advice?.trim() ? (
+                <Fact label={t('doctor.review.fields.advice')} wide>
+                  {earlier.advice}
+                </Fact>
+              ) : null}
+            </Facts>
+          </Region>
+        ) : null}
 
         <Region
           title={t('doctor.review.tests')}
@@ -126,6 +154,16 @@ export function ReviewPanel({ detail }: { detail: VisitDetail }) {
           title={t('doctor.slots.fusion.title')}
           detail={t('doctor.slots.fusion.detail')}
         />
+        <ReservedSlot
+          testId="slot-summary"
+          title={t('doctor.slots.summary.title')}
+          detail={t('doctor.slots.summary.detail')}
+        />
+        <PatientHistory
+          history={detail.history}
+          historyTests={detail.historyTests}
+          doctorName={doctorName}
+        />
 
         <div className="grid gap-4">
           <Field label={t('doctor.review.fields.notes')}>
@@ -145,7 +183,9 @@ export function ReviewPanel({ detail }: { detail: VisitDetail }) {
         <Button
           variant="outline"
           disabled={complete.isPending}
-          onClick={() => setOrderTarget({ id: visit._id, token, notes: notes.trim() })}
+          onClick={() =>
+            setOrderTarget({ id: visit._id, token, notes, screen: { advice }, review: true })
+          }
         >
           {t('doctor.review.orderMore')}
         </Button>
@@ -153,7 +193,13 @@ export function ReviewPanel({ detail }: { detail: VisitDetail }) {
           variant="outline"
           disabled={complete.isPending}
           onClick={() =>
-            setReferTarget({ id: visit._id, token, deptCode: visit.deptCode, band: visit.band })
+            setReferTarget({
+              id: visit._id,
+              token,
+              deptCode: visit.deptCode,
+              band: visit.band,
+              screen: { notes, advice },
+            })
           }
         >
           {t('doctor.consult.actions.refer')}

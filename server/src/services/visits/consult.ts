@@ -22,6 +22,7 @@ import {
   requireDoctor,
   type TransitionCtx,
 } from './common.js';
+import { appendReviewEntry } from './reviewNotes.js';
 import { assertTransition, byLane } from './stateMachine.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -32,14 +33,29 @@ export interface ConsultNotes {
   advice?: string;
 }
 
-/** Notes go to `consult` for a first consult and to `review` for a review consult (§16). */
-function notesSet(lane: 'NEW' | 'REVIEW', notes?: ConsultNotes): Record<string, unknown> {
+/**
+ * Notes go to `consult` for a first consult and to `review` for a review consult (§16).
+ * A review never overwrites an earlier review: each non-empty review field is appended
+ * under a dated heading (`appendReviewEntry`).
+ */
+function notesSet(
+  visit: Pick<LeanVisit, 'lane' | 'review'>,
+  now: Date,
+  notes?: ConsultNotes,
+): Record<string, unknown> {
   if (!notes) return {};
-  const key = lane === 'REVIEW' ? 'review' : 'consult';
+  if (visit.lane === 'REVIEW') {
+    const out: Record<string, unknown> = {};
+    for (const k of ['notes', 'advice'] as const) {
+      const text = notes[k]?.trim();
+      if (text) out[`review.${k}`] = appendReviewEntry(visit.review?.[k] ?? undefined, text, now);
+    }
+    return out;
+  }
   return Object.fromEntries(
     Object.entries(notes)
       .filter(([, v]) => v !== undefined)
-      .map(([k, v]) => [`${key}.${k}`, v]),
+      .map(([k, v]) => [`consult.${k}`, v]),
   );
 }
 
@@ -58,7 +74,7 @@ export async function completeConsult(
 ): Promise<LeanVisit> {
   const { doctorId, visit } = await loadOwnInConsult(ctx, visitId);
   const updated = await applyTransition(visit, byLane(visit.lane, 'T8', 'T15_COMPLETE'), {
-    set: { consultEndAt: ctx.now, ...notesSet(visit.lane, notes) },
+    set: { consultEndAt: ctx.now, ...notesSet(visit, ctx.now, notes) },
     filter: { doctorId },
   });
   await freeDoctor(doctorId, visit.deptCode, ctx.now);
@@ -107,7 +123,7 @@ export async function orderTests(
         consultEndAt: ctx.now,
         reviewValidUntil: new Date(ctx.now.getTime() + s.reviewValidityDays * DAY_MS),
         preferredDoctorId: doctorId,
-        ...notesSet(visit.lane, notes),
+        ...notesSet(visit, ctx.now, notes),
       },
       unset: ['reviewReservedUntil', 'rejoinPosition', 'rejoinedAt'],
       filter: { doctorId },
@@ -127,6 +143,8 @@ export interface ReferInput {
   note?: string;
   /** Doctor-selected band for the new visit; defaults to the original band (§7.6). */
   band?: Band;
+  /** What the doctor typed on the consult/review screen (§17 addition, Prompt 6 review). */
+  notes?: ConsultNotes;
 }
 
 /**
@@ -172,7 +190,11 @@ export async function refer(
   let original: LeanVisit;
   try {
     original = await applyTransition(visit, id, {
-      set: { consultEndAt: ctx.now, referredToVisitId: newId },
+      set: {
+        consultEndAt: ctx.now,
+        referredToVisitId: newId,
+        ...notesSet(visit, ctx.now, input.notes),
+      },
       filter: { doctorId },
     });
   } catch (err) {

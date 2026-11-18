@@ -9,8 +9,9 @@ import type { Role } from '../models/enums.js';
  *  - 'ownStatus' DOCTOR may change only their own roster status (§5.4)
  *  - 'ownDept'   DOCTOR read-only, own department only
  *  - 'ownLink'   public, only the visit behind the patient's own link
+ *  - 'ownPatient' DOCTOR only on the patient they called (CALLED / IN_CONSULT)
  */
-export type Scope = 'all' | 'ownStatus' | 'ownDept' | 'ownLink';
+export type Scope = 'all' | 'ownStatus' | 'ownDept' | 'ownLink' | 'ownPatient';
 export type Actor = Role | 'PUBLIC';
 
 export const PERMISSIONS = {
@@ -19,7 +20,7 @@ export const PERMISSIONS = {
   /** Redirect to Emergency / keep in OPD */
   redirectEmergency: { STAFF: 'all' },
   /** Change band (with reason) */
-  changeBand: { STAFF: 'all', DOCTOR: 'all' },
+  changeBand: { STAFF: 'all', DOCTOR: 'ownPatient' },
   /** Check in returning patient for review */
   checkInReview: { STAFF: 'all' },
   /** Rejoin missed patient */

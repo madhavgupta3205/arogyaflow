@@ -38,21 +38,34 @@ const notesSchema = z.object({
   notes: optionalText(4000),
   advice: optionalText(2000),
 });
-const orderTestsSchema = z.object({
-  tests: z
-    .array(z.object({ testKey: z.enum(TEST_KEYS), note: optionalText(500) }))
-    .min(1)
-    .max(TEST_KEYS.length)
-    .refine((t) => new Set(t.map((x) => x.testKey)).size === t.length, {
-      message: 'Each test can be ordered once',
-    }),
-  notes: optionalText(4000),
-});
-const referSchema = z.object({
-  targetDept: z.enum(DEPT_CODES),
-  note: z.string().trim().min(1).max(1000),
-  band: z.enum(BANDS).optional(),
-});
+const orderTestsSchema = z
+  .object({
+    tests: z
+      .array(z.object({ testKey: z.enum(TEST_KEYS), note: optionalText(500) }))
+      .min(1)
+      .max(TEST_KEYS.length)
+      .refine((t) => new Set(t.map((x) => x.testKey)).size === t.length, {
+        message: 'Each test can be ordered once',
+      }),
+  })
+  .extend(notesSchema.shape);
+// §17 addition (Prompt 6 review): Refer also saves the consult/review fields typed on screen.
+const referSchema = z
+  .object({
+    targetDept: z.enum(DEPT_CODES),
+    note: z.string().trim().min(1).max(1000),
+    band: z.enum(BANDS).optional(),
+  })
+  .extend(notesSchema.shape);
+
+/** Only the fields that were sent (undefined dropped, so nothing is overwritten by accident). */
+function consultNotes(b: { chiefComplaint?: string; notes?: string; advice?: string }) {
+  return Object.fromEntries(
+    (['chiefComplaint', 'notes', 'advice'] as const)
+      .filter((k) => b[k] !== undefined)
+      .map((k) => [k, b[k]]),
+  );
+}
 const bandSchema = z.object({ band: z.enum(BANDS), reason });
 const callSchema = z.object({ reason: z.string().max(500) });
 
@@ -138,12 +151,7 @@ visitsRouter.post(
         ...(t.note ? { note: t.note } : {}),
       };
     });
-    const out = await orderTests(
-      ctxOf(req),
-      idParam(req),
-      tests,
-      body.notes ? { notes: body.notes } : undefined,
-    );
+    const out = await orderTests(ctxOf(req), idParam(req), tests, consultNotes(body));
     res.json(out);
   },
 );
@@ -154,11 +162,12 @@ visitsRouter.post('/visits/:id/refer', ...requirePermission('consultActions'), a
       targetDept: body.targetDept,
       note: body.note,
       ...(body.band ? { band: body.band } : {}),
+      notes: consultNotes(body),
     }),
   );
 });
 
-// ---- §17.5 band change (STAFF, DOCTOR) ----
+// ---- §17.5 band change (STAFF any visit; DOCTOR 'ownPatient': own CALLED/IN_CONSULT) ----
 visitsRouter.post('/visits/:id/band', ...requirePermission('changeBand'), async (req, res) => {
   const { band, reason: why } = bandSchema.parse(req.body);
   res.json({ visit: await changeBand(ctxOf(req), idParam(req), band, why) });
