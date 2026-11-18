@@ -24,6 +24,7 @@ import { toast } from '@/components/ui/toast';
 import { useStaffT } from '@/i18n/use-staff-t';
 import { formatClock, formatDate } from '@/lib/format';
 import { isSearchQuery, visitToken } from '@/lib/registration';
+import { publicBaseUrl } from '@/lib/public-url';
 
 // §11.2c Check-in: search by phone or token → REPORTS_READY visits can be checked in
 // (review token, slip, preferred doctor + reservation); TESTS_PENDING list the pending
@@ -163,7 +164,7 @@ export default function CheckinPage() {
               ) : null}
             </Notice>
             <div className="self-start rounded-lg border border-border">
-              <Slip slip={done} band={null} origin={window.location.origin} />
+              <Slip slip={done} band={null} origin={publicBaseUrl()} />
             </div>
           </section>
         ) : null}

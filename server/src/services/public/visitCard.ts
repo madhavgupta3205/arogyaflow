@@ -29,11 +29,21 @@ export type TimelineEvent =
   | 'TEST_CANCELLED'
   | 'COMPLETED';
 
+/** §13 F1 public lane name (same mapping as the slip): Urgent care / General / Reports review. */
+export type PublicLane = 'URGENT_CARE' | 'GENERAL' | 'REPORTS_REVIEW';
+
+export function publicLaneOf(lane: Lane, band: string | null | undefined): PublicLane {
+  if (lane === 'REVIEW') return 'REPORTS_REVIEW';
+  return band === 'URGENT' ? 'URGENT_CARE' : 'GENERAL';
+}
+
 export interface PublicVisitCard {
   publicId: string;
   token: string | null;
   dept: { code: DeptCode; name: string; nameHi: string };
   lane: Lane;
+  /** §17 addition (Prompt 7). */
+  publicLane: PublicLane;
   status: VisitStatus;
   outcome: VisitOutcome | null;
   ahead: number | null;
@@ -50,6 +60,12 @@ export interface PublicVisitCard {
   }[];
   timeline: { event: TimelineEvent; at: Date; testKey?: string }[];
   reviewValidUntil: Date | null;
+  /** §17 addition (Prompt 7): Settings `maxWaitMinutes`, for the max-wait promise (F3). */
+  maxWaitMinutes: number;
+  /** §17 addition (Prompt 7): MISSED only — `missedAt + missedRejoinMinutes`. */
+  rejoinUntil: Date | null;
+  /** §17 addition (Prompt 7): COMPLETED + TREATED only — the patient's own advice. */
+  advice: string | null;
 }
 
 export interface CardInput {
@@ -58,6 +74,9 @@ export interface CardInput {
   wait: { ahead: number; estimate: WaitEstimate } | null;
   /** Settings `almostTurnThreshold` (§18). */
   almostTurnThreshold: number;
+  /** Settings `maxWaitMinutes` and `missedRejoinMinutes` (§18). */
+  maxWaitMinutes: number;
+  missedRejoinMinutes: number;
   room: Place | null;
   doctorName: string | null;
   tests: {
@@ -98,6 +117,7 @@ export function toPublicVisitCard(c: CardInput): PublicVisitCard {
       nameHi: c.dept?.nameHi ?? v.deptCode,
     },
     lane: v.lane,
+    publicLane: publicLaneOf(v.lane, v.band),
     status: v.status,
     outcome: v.outcome ?? null,
     ahead: c.wait?.ahead ?? null,
@@ -113,7 +133,21 @@ export function toPublicVisitCard(c: CardInput): PublicVisitCard {
     })),
     timeline,
     reviewValidUntil: v.reviewValidUntil ?? null,
+    maxWaitMinutes: c.maxWaitMinutes,
+    rejoinUntil:
+      v.status === 'MISSED' && v.missedAt
+        ? new Date(v.missedAt.getTime() + c.missedRejoinMinutes * 60_000)
+        : null,
+    advice: adviceOf(v),
   };
+}
+
+/** The advice of the visit's last stage (review for the REVIEW lane), TREATED only. */
+function adviceOf(v: LeanVisit): string | null {
+  if (v.status !== 'COMPLETED' || v.outcome !== 'TREATED') return null;
+  const notes = v.lane === 'REVIEW' ? v.review : v.consult;
+  const text = notes?.advice?.trim();
+  return text ? text : null;
 }
 
 function place(
@@ -151,6 +185,8 @@ export async function getPublicVisit(
     dept,
     wait,
     almostTurnThreshold: settings.almostTurnThreshold,
+    maxWaitMinutes: settings.maxWaitMinutes,
+    missedRejoinMinutes: settings.missedRejoinMinutes,
     room: showRoom ? place(roomBy.get(visit.roomCode ?? '')) : null,
     doctorName: showRoom ? (doctor?.name ?? null) : null,
     tests: orders.map((o) => ({

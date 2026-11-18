@@ -24,8 +24,24 @@ export const tvQuerySchema = z.object({
     .pipe(z.array(z.enum(DEPT_CODES)).min(1)),
 });
 
+/**
+ * §11.6 lane blocks: Urgent care = URGENT band, General = PRIORITY + ROUTINE, both in
+ * the computed §7.2 order (a capped Priority/Routine patient stays in General, on top).
+ * Pure.
+ */
+export function splitNewLane<V extends { band: string }>(
+  ordered: readonly V[],
+  limit = TV_NEXT_TOKENS,
+): { urgent: V[]; general: V[] } {
+  return {
+    urgent: ordered.filter((v) => v.band === 'URGENT').slice(0, limit),
+    general: ordered.filter((v) => v.band !== 'URGENT').slice(0, limit),
+  };
+}
+
 export async function buildTvBoard(depts: DeptCode[], now: Date) {
-  const s = toQueueSettings(await getSettings());
+  const settings = await getSettings();
+  const s = toQueueSettings(settings);
   const date = istDate(now);
   const dayStart = istDateTime(date, '00:00');
   const [deptDocs, rooms] = await Promise.all([
@@ -49,6 +65,7 @@ export async function buildTvBoard(depts: DeptCode[], now: Date) {
       const tokenOf = (v: LeanVisit) =>
         (v.lane === 'REVIEW' ? (v.reviewToken ?? v.token) : v.token) ?? '';
       const d = deptBy.get(dept);
+      const split = splitNewLane(computeNewLaneOrder(news, now, s).map((r) => r.visit));
       return {
         dept,
         name: d?.name ?? dept,
@@ -64,14 +81,21 @@ export async function buildTvBoard(depts: DeptCode[], now: Date) {
             calledAt: v.calledAt,
           };
         }),
-        nextNew: computeNewLaneOrder(news, now, s)
-          .slice(0, TV_NEXT_TOKENS)
-          .map((r) => tokenOf(r.visit)),
+        nextUrgent: split.urgent.map(tokenOf),
+        nextGeneral: split.general.map(tokenOf),
         nextReview: computeReviewLaneOrder(reviews).slice(0, TV_NEXT_TOKENS).map(tokenOf),
         // §7.8 / E9: no doctor AVAILABLE or BUSY → "Doctors on break".
         onBreak: countActiveDoctors(statuses.values()) === 0,
       };
     }),
   );
-  return { depts: columns };
+  // §17 addition (Prompt 7): numbers for the ticker (§11.6) and the voice order (§14.2).
+  return {
+    depts: columns,
+    settings: {
+      maxWaitMinutes: settings.maxWaitMinutes,
+      reviewInterleave: settings.reviewInterleave,
+      ttsOrder: [...settings.ttsOrder],
+    },
+  };
 }

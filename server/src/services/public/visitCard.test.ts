@@ -31,6 +31,8 @@ describe('toPublicVisitCard (§17.9, pure)', () => {
     dept: { name: 'Neurology', nameHi: 'न्यूरोलॉजी' },
     wait: null,
     almostTurnThreshold: 3,
+    maxWaitMinutes: 90,
+    missedRejoinMinutes: 30,
     room: null,
     doctorName: null,
     tests: [
@@ -47,8 +49,9 @@ describe('toPublicVisitCard (§17.9, pure)', () => {
 
   it('keeps only status-card fields', () => {
     const raw = JSON.stringify(card);
+    expect(card).not.toHaveProperty('band');
+    expect(raw).not.toContain('"URGENT"');
     for (const secret of [
-      'URGENT',
       'SEIZURE',
       'daura',
       'private notes',
@@ -74,6 +77,8 @@ describe('toPublicVisitCard (§17.9, pure)', () => {
         dept: null,
         wait: { ahead, estimate },
         almostTurnThreshold: 3,
+        maxWaitMinutes: 90,
+        missedRejoinMinutes: 30,
         room: null,
         doctorName: null,
         tests: [],
@@ -98,5 +103,51 @@ describe('toPublicVisitCard (§17.9, pure)', () => {
       'TESTS_ORDERED',
       'TEST_DONE',
     ]);
+  });
+
+  const base = {
+    dept: null,
+    wait: null,
+    almostTurnThreshold: 3,
+    maxWaitMinutes: 90,
+    missedRejoinMinutes: 30,
+    room: null,
+    doctorName: null,
+    tests: [],
+  };
+  const make = (patch: Record<string, unknown>) =>
+    toPublicVisitCard({ ...base, visit: { ...visit, ...patch } as LeanVisit });
+
+  it('publicLane: Urgent care only for URGENT in the NEW lane (§13 F1)', () => {
+    expect(make({ band: 'URGENT' }).publicLane).toBe('URGENT_CARE');
+    expect(make({ band: 'PRIORITY' }).publicLane).toBe('GENERAL');
+    expect(make({ band: 'ROUTINE' }).publicLane).toBe('GENERAL');
+    expect(make({ band: 'URGENT', lane: 'REVIEW' }).publicLane).toBe('REPORTS_REVIEW');
+  });
+
+  it('maxWaitMinutes from Settings; rejoinUntil only while MISSED', () => {
+    expect(card.maxWaitMinutes).toBe(90);
+    expect(card.rejoinUntil).toBeNull();
+    const missed = make({ status: 'MISSED', missedAt: at('10:00') });
+    expect(missed.rejoinUntil).toEqual(at('10:30'));
+    expect(make({ status: 'WAITING', missedAt: at('10:00') }).rejoinUntil).toBeNull();
+  });
+
+  it('advice only for COMPLETED + TREATED, from the last stage', () => {
+    const consult = { notes: 'private notes', advice: 'Rest, fluids' };
+    const review = { notes: 'review notes', advice: 'Continue tablets' };
+    expect(make({ status: 'COMPLETED', outcome: 'TREATED', consult, review: {} }).advice).toBe(
+      'Rest, fluids',
+    );
+    expect(
+      make({ status: 'COMPLETED', outcome: 'TREATED', lane: 'REVIEW', consult, review }).advice,
+    ).toBe('Continue tablets');
+    expect(make({ status: 'COMPLETED', outcome: 'NO_SHOW', consult }).advice).toBeNull();
+    expect(make({ status: 'TESTS_PENDING', consult }).advice).toBeNull();
+    expect(
+      make({ status: 'COMPLETED', outcome: 'TREATED', consult: { advice: '  ' } }).advice,
+    ).toBeNull();
+    const raw = JSON.stringify(make({ status: 'COMPLETED', outcome: 'TREATED', consult }));
+    expect(raw).not.toContain('private notes');
   });
 });

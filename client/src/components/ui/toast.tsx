@@ -3,6 +3,7 @@ import { Toast as ToastPrimitive } from 'radix-ui';
 import { XIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import en from '@/i18n/en.json';
+import { pushToast } from '@/lib/toast-queue';
 
 // Radix Toast (from the installed radix-ui package) with a tiny module store.
 // Usage: mount <Toaster /> once, then call toast({ title, description, tone }).
@@ -45,7 +46,7 @@ export function toast(input: ToastInput): number {
     open: true,
   };
   if (input.description !== undefined) item.description = input.description;
-  items = [...items.slice(-2), item];
+  items = pushToast(items, item);
   emit();
   return id;
 }

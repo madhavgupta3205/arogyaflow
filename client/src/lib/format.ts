@@ -98,3 +98,22 @@ export function formatElapsed(ms: number): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
+
+const dateFormatHi = new Intl.DateTimeFormat('hi-IN', {
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'Asia/Kolkata',
+});
+
+/** Public pages: "18 Nov 2026" in English, "18 नवंबर 2026" in Hindi (IST). */
+export function formatDateIn(
+  value: Date | string | number | null | undefined,
+  lang: 'en' | 'hi',
+): string {
+  if (lang === 'en') return formatDate(value);
+  if (value === null || value === undefined) return '–';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '–';
+  return dateFormatHi.format(date);
+}

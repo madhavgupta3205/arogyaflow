@@ -161,6 +161,12 @@
   --text-token--line-height: 64px;
   --text-tv-now: 120px;
   --text-tv-now--line-height: 128px;
+  /* Patient page CALLED alert title */
+  --text-alert: 40px;
+  --text-alert--line-height: 48px;
+  /* TV lane tokens: 44 px so 3 depts × 3 lanes × 8 tokens fit at 1080p (approved Prompt 7) */
+  --text-tv-lane: 44px;
+  --text-tv-lane--line-height: 52px;
 
   --tracking-chip: 0.05em;
 
@@ -368,5 +374,17 @@
     top: 0;
     left: 0;
     border: 0 !important;
+  }
+}
+
+/* §13 F6 rules poster: one bilingual A4 page. A named page, so the slip's 80 mm @page
+   above doesn't apply to it. */
+@page poster {
+  size: A4 portrait;
+  margin: 12mm;
+}
+@media print {
+  [data-print-poster] {
+    page: poster;
   }
 }

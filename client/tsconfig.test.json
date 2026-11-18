@@ -6,8 +6,14 @@
     "lib": ["ES2023", "DOM"],
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "types": ["node"],
+    "types": ["node", "vite/client"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.test.ts", "src/lib/**/*.ts", "src/api/types.ts"]
+  "include": [
+    "src/**/*.test.ts",
+    "src/lib/**/*.ts",
+    "src/api/types.ts",
+    "src/pages/dev/public-fixtures.ts",
+    "scripts/lan.ts"
+  ]
 }

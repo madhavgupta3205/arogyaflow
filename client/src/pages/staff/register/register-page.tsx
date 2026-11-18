@@ -34,6 +34,7 @@ import {
 import { EmergencyHandoffPanel } from './emergency-handoff-panel';
 import { RegisterForm } from './register-form';
 import { TriageResultPanel } from './triage-result-panel';
+import { publicBaseUrl } from '@/lib/public-url';
 
 // §11.2a Register: phone lookup → form (§8.2) → Run triage → result card (§8.9) →
 // Confirm → token + slip (§12.3) → form resets for the next patient.
@@ -327,7 +328,7 @@ export default function RegisterPage() {
           </div>
         </div>
         <div className="self-start rounded-lg border border-border">
-          <Slip slip={issued.slip} band={issued.band} origin={window.location.origin} />
+          <Slip slip={issued.slip} band={issued.band} origin={publicBaseUrl()} />
         </div>
       </section>
     );

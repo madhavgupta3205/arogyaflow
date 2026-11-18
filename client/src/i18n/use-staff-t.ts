@@ -9,3 +9,8 @@ export function useStaffT() {
 export function useHindiT() {
   return useTranslation(undefined, { lng: 'hi' }).t;
 }
+
+/** English strings whatever the UI language (the bilingual TV board shows both). */
+export function useEnglishT() {
+  return useTranslation(undefined, { lng: 'en' }).t;
+}

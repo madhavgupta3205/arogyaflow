@@ -17,6 +17,11 @@ export const qk = {
   lookup: ['lookup'] as const,
   visit: (id: string) => ['visit', id] as const,
   visits: ['visit'] as const,
+  // Public pages (Prompt 7): every §15 event in their rooms refetches them.
+  public: ['public'] as const,
+  publicVisit: (publicId: string) => ['public', 'visit', publicId] as const,
+  tv: (depts: readonly string[]) => ['public', 'tv', depts.join(',')] as const,
+  rules: ['public', 'rules'] as const,
 };
 
 export const STAFF_EVENTS = [
@@ -42,13 +47,13 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
   switch (event) {
     case 'queue:changed':
     case 'visit:called':
-      return [queue, qk.handoff, qk.search, qk.lookup, qk.roster, qk.visits];
+      return [queue, qk.handoff, qk.search, qk.lookup, qk.roster, qk.visits, qk.public];
     case 'visit:changed':
     case 'tests:changed':
       // qk.roster: the Doctor View finds its active visit through the roster row (Prompt 6).
-      return [qk.queues, qk.search, qk.lookup, qk.visits, qk.roster];
+      return [qk.queues, qk.search, qk.lookup, qk.visits, qk.roster, qk.public];
     case 'roster:changed':
-      return [qk.roster, queue];
+      return [qk.roster, queue, qk.public];
   }
 }
 
@@ -60,4 +65,14 @@ export function staffRooms(): string[] {
 /** §15 rooms the Doctor View joins: its own dept and its own doctor room. */
 export function doctorRooms(deptCode: DeptCode | null, doctorId: string | null): string[] {
   return [...(deptCode ? [`dept:${deptCode}`] : []), ...(doctorId ? [`doctor:${doctorId}`] : [])];
+}
+
+/** §15 rooms of the Patient page: its visit, plus its dept so "ahead" stays live (Prompt 7). */
+export function patientRooms(publicId: string, deptCode: DeptCode | null): string[] {
+  return [`visit:${publicId}`, ...(deptCode ? [`dept:${deptCode}`] : [])];
+}
+
+/** §15 rooms of the TV board: the depts it shows. */
+export function tvRooms(depts: readonly DeptCode[]): string[] {
+  return depts.map((d) => `dept:${d}`);
 }

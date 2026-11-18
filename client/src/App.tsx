@@ -13,6 +13,9 @@ import CheckinPage from '@/pages/staff/checkin/checkin-page';
 import MissedPage from '@/pages/staff/missed/missed-page';
 import RosterPage from '@/pages/staff/roster/roster-page';
 import StaffPlaceholder from '@/pages/staff/placeholders';
+import PatientPage from '@/pages/patient/patient-page';
+import TvPage from '@/pages/tv/tv-page';
+import RulesPage from '@/pages/rules/rules-page';
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: true } },
@@ -39,6 +42,10 @@ export function App() {
                   <Route path="/dev/styleguide/tv" element={<StyleguideTv />} />
                 </>
               ) : null}
+              {/* Public (no login): §11.5, §11.6, §13 F6 */}
+              <Route path="/p/:publicId" element={<PatientPage />} />
+              <Route path="/tv" element={<TvPage />} />
+              <Route path="/rules" element={<RulesPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route element={<RequireRole role="STAFF" />}>
                 <Route path="/staff" element={<StaffLayout />}>

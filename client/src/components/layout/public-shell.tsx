@@ -14,22 +14,44 @@ interface PublicShellProps {
   headerEnd?: React.ReactNode;
   /** TV only: header title. */
   title?: React.ReactNode;
+  /** TV only: show the mouse pointer (until sound is enabled, E28). */
+  showCursor?: boolean;
+  /** TV only: a footer band (e.g. the ticker). */
+  footer?: React.ReactNode;
   children: React.ReactNode;
 }
 
-export function PublicShell({ variant, headerEnd, title, children }: PublicShellProps) {
+export function PublicShell({
+  variant,
+  headerEnd,
+  title,
+  showCursor = false,
+  footer,
+  children,
+}: PublicShellProps) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'hi' ? 'hi' : 'en';
 
   if (variant === 'tv') {
     return (
-      <TvStage>
+      <TvStage showCursor={showCursor}>
         <div lang={lang} className="flex h-full w-full flex-col">
-          <header className="flex h-24 shrink-0 items-center justify-between border-b border-tv-border px-12">
-            <span className="text-tv-label font-semibold">{title ?? t('common.appName')}</span>
-            {headerEnd ? <div className="text-tv-label tabular-nums">{headerEnd}</div> : null}
+          <header className="flex h-20 shrink-0 items-center justify-between gap-8 border-b border-tv-border px-12">
+            <span className="min-w-0 truncate text-tv-label font-semibold">
+              {title ?? t('common.appName')}
+            </span>
+            {headerEnd ? (
+              <div className="flex shrink-0 items-center gap-8 text-tv-label tabular-nums">
+                {headerEnd}
+              </div>
+            ) : null}
           </header>
           <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
+          {footer ? (
+            <footer className="flex h-[72px] shrink-0 items-center border-t border-tv-border px-12">
+              {footer}
+            </footer>
+          ) : null}
         </div>
       </TvStage>
     );
@@ -66,10 +88,15 @@ function useStageScale(): number {
   return scale;
 }
 
-function TvStage({ children }: { children: React.ReactNode }) {
+function TvStage({ children, showCursor }: { children: React.ReactNode; showCursor: boolean }) {
   const scale = useStageScale();
   return (
-    <div className="flex h-dvh w-full cursor-none items-center justify-center overflow-hidden bg-tv-bg text-tv-fg select-none">
+    <div
+      className={cn(
+        'flex h-dvh w-full items-center justify-center overflow-hidden bg-tv-bg text-tv-fg select-none',
+        !showCursor && 'cursor-none',
+      )}
+    >
       <div
         className="shrink-0 overflow-hidden"
         style={{ width: STAGE_W * scale, height: STAGE_H * scale }}

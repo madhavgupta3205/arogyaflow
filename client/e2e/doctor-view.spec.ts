@@ -1,11 +1,5 @@
-import {
-  expect,
-  test,
-  type APIRequestContext,
-  type Browser,
-  type BrowserContext,
-  type Page,
-} from '@playwright/test';
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { API, apiGet, apiLogin, apiPost, bearer, register, signedIn, SHOTS } from './helpers';
 
 // Prompt 6 verification (§11.3). Two Medicine doctors (Anil, Harpreet) and a staff desk:
 //  1. both press Call next at the same moment → different patients;
@@ -20,10 +14,7 @@ import {
 //  6. Harpreet: Break → Call next is disabled.
 // Saves the review screenshots to .shots/ (1366×768).
 
-const API = 'http://localhost:4000/api';
 const WAITING = 6; // PATIENTS + LONG_NAME
-const SHOTS = '.shots';
-const PASSWORD = 'demo1234';
 
 // Seeded returning patients (server/src/seed/data/returningPatients.ts): every one of them
 // has past visits, so whichever patient a doctor gets has a history to expand.
@@ -46,74 +37,10 @@ const LONG_NAME = {
   severity: 'Mild',
 } as const;
 
-type Reg = {
-  name: string;
-  age: number;
-  gender: string;
-  phone: string;
-  chips: readonly string[];
-  severity?: string;
-};
-
 /** Full-page capture with the page in front and animations finished (no mid-fade frames). */
 async function shot(page: Page, name: string) {
   await page.bringToFront();
   await page.screenshot({ path: `${SHOTS}/${name}@1366x768.png`, animations: 'disabled' });
-}
-
-async function apiLogin(request: APIRequestContext, email: string): Promise<string> {
-  const r = await request.post(`${API}/auth/login`, { data: { email, password: PASSWORD } });
-  expect(r.ok(), await r.text()).toBe(true);
-  return ((await r.json()) as { token: string }).token;
-}
-
-const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
-
-async function apiGet<T>(request: APIRequestContext, token: string, path: string): Promise<T> {
-  const r = await request.get(`${API}${path}`, { headers: bearer(token) });
-  expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
-  return (await r.json()) as T;
-}
-
-async function apiPost<T>(
-  request: APIRequestContext,
-  token: string,
-  path: string,
-  data: object = {},
-): Promise<T> {
-  const r = await request.post(`${API}${path}`, { headers: bearer(token), data });
-  expect(r.ok(), `${path}: ${await r.text()}`).toBe(true);
-  return (await r.json()) as T;
-}
-
-async function register(request: APIRequestContext, staff: string, p: Reg) {
-  const triageInput = {
-    age: p.age,
-    chips: [...p.chips],
-    duration: '1–3 days',
-    severity: p.severity ?? 'Moderate',
-  };
-  const triageResult = await apiPost<{ suggestedBand: string }>(
-    request,
-    staff,
-    '/triage/preview',
-    triageInput,
-  );
-  return apiPost<{ visit: { _id: string; token: string } }>(request, staff, '/visits', {
-    patient: { name: p.name, age: p.age, gender: p.gender, phone: p.phone },
-    deptCode: 'M',
-    followUp: false,
-    triageInput,
-    triageResult,
-    finalBand: triageResult.suggestedBand,
-  });
-}
-
-/** A browser context already signed in (JWT in localStorage, as the login page does). */
-async function signedIn(browser: Browser, token: string): Promise<BrowserContext> {
-  const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
-  await ctx.addInitScript((t) => window.localStorage.setItem('arogya.token', t), token);
-  return ctx;
 }
 
 async function openDoctor(page: Page, name: string) {

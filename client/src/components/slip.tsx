@@ -62,7 +62,10 @@ export function Slip({ slip, band, origin, className }: SlipProps) {
 
       <div className="mt-3 border-y border-slip-fg py-2 text-center">
         <p className="text-xs uppercase">{t('slip.token')}</p>
-        <p data-testid="slip-token" className="font-mono text-token leading-none font-semibold">
+        <p
+          data-testid="slip-token"
+          className="font-sans text-token leading-none font-semibold tabular-nums"
+        >
           {slip.token}
         </p>
       </div>

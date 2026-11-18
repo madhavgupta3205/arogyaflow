@@ -6,7 +6,13 @@ import type { DeptCode, Lane, VisitStatus } from '../models/enums.js';
 
 export interface EventPayloads {
   'queue:changed': { dept: DeptCode };
-  'visit:called': { token: string; roomName: string; dept: DeptCode; lane: Lane };
+  'visit:called': {
+    token: string;
+    roomCode: string;
+    roomName: string;
+    dept: DeptCode;
+    lane: Lane;
+  };
   'visit:changed': { publicId: string; status: VisitStatus };
   'tests:changed': { visitId: string };
   'fusion:changed': { visitId: string; fusionStatus: string };
@@ -67,6 +73,7 @@ export function rosterChanged(dept: DeptCode): OutboundEvent {
 export function visitCalled(v: {
   publicId: string;
   token: string;
+  roomCode: string;
   roomName: string;
   dept: DeptCode;
   lane: Lane;
@@ -74,7 +81,13 @@ export function visitCalled(v: {
   return {
     event: 'visit:called',
     rooms: [socketRooms.dept(v.dept), socketRooms.visit(v.publicId)],
-    payload: { token: v.token, roomName: v.roomName, dept: v.dept, lane: v.lane },
+    payload: {
+      token: v.token,
+      roomCode: v.roomCode,
+      roomName: v.roomName,
+      dept: v.dept,
+      lane: v.lane,
+    },
   };
 }
 

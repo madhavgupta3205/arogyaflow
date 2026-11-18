@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { AuditLog } from '../models/AuditLog.js';
 import { Roster } from '../models/Roster.js';
+import { getSettings, Settings } from '../models/Settings.js';
 import { TestOrder } from '../models/TestOrder.js';
 import { Visit } from '../models/Visit.js';
 import {
@@ -209,7 +210,18 @@ describe('§17.9 TV board', () => {
     const tv = await get('/public/tv?dept=M,n');
     expect(tv.status).toBe(200);
     const m = tv.body.depts[0];
-    expect(m).toMatchObject({ dept: 'M', onBreak: false, nextNew: ['M-002'], nextReview: [] });
+    expect(m).toMatchObject({
+      dept: 'M',
+      onBreak: false,
+      nextUrgent: [],
+      nextGeneral: ['M-002'],
+      nextReview: [],
+    });
+    expect(tv.body.settings).toEqual({
+      maxWaitMinutes: 90,
+      reviewInterleave: 3,
+      ttsOrder: ['hi', 'en'],
+    });
     expect(m.lastCalls).toEqual([
       expect.objectContaining({
         token: 'M-001',
@@ -223,5 +235,18 @@ describe('§17.9 TV board', () => {
     await Roster.updateMany({ date: DATE }, { $set: { status: 'BREAK' } });
     expect((await get('/public/tv?dept=M')).body.depts[0].onBreak).toBe(true); // E9
     expect((await get('/public/tv?dept=X')).status).toBe(400);
+  });
+});
+
+describe('§17.9 rules', () => {
+  it('GET /public/rules: no auth, EN + HI, numbers from Settings', async () => {
+    await getSettings();
+    await Settings.updateOne({}, { $set: { maxWaitMinutes: 75 } });
+    const r = await get('/public/rules');
+    expect(r.status).toBe(200);
+    expect(r.body.rules).toHaveLength(10);
+    const maxWait = r.body.rules.find((x: { key: string }) => x.key === 'MAX_WAIT');
+    expect(maxWait.en.body).toContain('75 minutes');
+    expect(maxWait.hi.body).toContain('75 मिनट');
   });
 });

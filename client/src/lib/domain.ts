@@ -20,6 +20,16 @@ export const VISIT_STATUSES = [
 ] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
 
+export const VISIT_OUTCOMES = [
+  'TREATED',
+  'REFERRED',
+  'EMERGENCY',
+  'NO_SHOW',
+  'EXPIRED',
+  'NOT_SEEN_DAY_END',
+] as const;
+export type VisitOutcome = (typeof VISIT_OUTCOMES)[number];
+
 export const TEST_ORDER_STATUSES = ['ORDERED', 'COMPLETED', 'CANCELLED'] as const;
 export type TestOrderStatus = (typeof TEST_ORDER_STATUSES)[number];
 

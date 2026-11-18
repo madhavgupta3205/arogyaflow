@@ -15,6 +15,7 @@ import {
   RED_FLAG_KEYS,
   ROLES,
   SEVERITIES,
+  VISIT_OUTCOMES,
   VISIT_TAGS,
 } from './domain';
 
@@ -34,6 +35,7 @@ function list(src: string, name: string): string[] {
 describe('mirrors of the server', () => {
   it.each([
     ['VISIT_TAGS', VISIT_TAGS, enums],
+    ['VISIT_OUTCOMES', VISIT_OUTCOMES, enums],
     ['CONFIDENCES', CONFIDENCES, enums],
     ['LLM_STATUSES', LLM_STATUSES, enums],
     ['DEPT_CODES', DEPT_CODES, enums],
@@ -86,6 +88,11 @@ function sources(dir: string): string[] {
 }
 
 function has(obj: unknown, key: string): boolean {
+  // i18next plurals: `patient.ahead` is stored as ahead_one / ahead_other (+ _zero).
+  return hasExact(obj, key) || hasExact(obj, `${key}_other`);
+}
+
+function hasExact(obj: unknown, key: string): boolean {
   let cur: unknown = obj;
   for (const part of key.split('.')) {
     if (cur === null || typeof cur !== 'object' || !(part in cur)) return false;

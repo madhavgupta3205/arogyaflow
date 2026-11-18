@@ -4,12 +4,16 @@ import type { Band, DeptCode, DoctorStatus, Lane } from '@/lib/domain';
 import { isUnauthorized, LIVE_LIST, LIVE_SEARCH, SESSION_RETRY_MS } from '@/lib/live-query';
 import { qk } from '@/lib/socket-invalidation';
 import type { TriageInputBody } from '@/lib/registration';
-import { apiFetch } from './client';
+import { ApiError, apiFetch } from './client';
 import type {
   CatalogueTest,
   Department,
   Doctor,
   HandoffItem,
+  PublicRedirect,
+  PublicRule,
+  PublicVisitCard,
+  TvBoard,
   LookupResponse,
   QueueView,
   RegisterBody,
@@ -341,4 +345,49 @@ function notesBody(v: VisitNotes): VisitNotes {
     if (text) out[k] = text;
   }
   return out;
+}
+
+// ---- §17.9 public routes (no auth) ----
+
+const isNotFound = (err: unknown) => err instanceof ApiError && err.status === 404;
+
+/** Public pages: retry twice, then show the error and keep retrying every 5 s; a 404 stops. */
+const PUBLIC_LIVE = {
+  retry: (count: number, err: unknown) => !isNotFound(err) && count < 2,
+  retryDelay: 2000,
+  refetchInterval: (query: { state: { status: string; error: unknown } }) =>
+    query.state.status === 'error' ? (isNotFound(query.state.error) ? false : 5000) : 60_000,
+} as const;
+
+/** §11.5 status card, or `{ redirectTo }` after a referral (E26). */
+export function usePublicVisit(publicId: string) {
+  return useQuery({
+    queryKey: qk.publicVisit(publicId),
+    queryFn: () =>
+      apiFetch<PublicVisitCard | PublicRedirect>(`/public/visit/${encodeURIComponent(publicId)}`, {
+        auth: false,
+      }),
+    ...PUBLIC_LIVE,
+  });
+}
+
+/** §11.6 TV board for the given depts. */
+export function useTvBoard(depts: readonly DeptCode[]) {
+  return useQuery({
+    queryKey: qk.tv(depts),
+    queryFn: () => apiFetch<TvBoard>(`/public/tv?dept=${depts.join(',')}`, { auth: false }),
+    ...PUBLIC_LIVE,
+  });
+}
+
+/** §13 F6 rules of the queue (EN + HI). */
+export function usePublicRules() {
+  return useQuery({
+    queryKey: qk.rules,
+    queryFn: () =>
+      apiFetch<{ rules: PublicRule[] }>('/public/rules', { auth: false }).then((r) => r.rules),
+    ...PUBLIC_LIVE,
+    refetchInterval: (query: { state: { status: string } }) =>
+      query.state.status === 'error' ? 5000 : false,
+  });
 }

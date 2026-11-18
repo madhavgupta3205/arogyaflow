@@ -68,6 +68,7 @@ describe('callNext — T3 (§7.5)', () => {
     );
     expect(events.find((e) => e.event === 'visit:called')?.payload).toEqual({
       token: 'M-002',
+      roomCode: '101',
       roomName: 'Room 101',
       dept: 'M',
       lane: 'NEW',

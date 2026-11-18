@@ -95,11 +95,14 @@ const TONE_CLASS: Record<StatusTone, { chip: string; dot: string }> = {
 type StatusChipProps<K extends StatusKind> = {
   kind: K;
   status: StatusFor<K>;
+  /** Overrides the English label (the patient page shows Hindi labels). */
+  label?: string;
 } & React.ComponentProps<'span'>;
 
 export function StatusChip<K extends StatusKind>({
   kind,
   status,
+  label,
   className,
   ...props
 }: StatusChipProps<K>) {
@@ -116,7 +119,7 @@ export function StatusChip<K extends StatusKind>({
       {...props}
     >
       <span aria-hidden="true" className={cn('size-1.5 rounded-[1px]', tone.dot)} />
-      {meta?.label ?? status}
+      {label ?? meta?.label ?? status}
     </span>
   );
 }

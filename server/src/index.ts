@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
 import { createApp } from './app.js';
 import { connectDb } from './config/db.js';
 import { env } from './config/env.js';
@@ -22,6 +23,24 @@ attachSocketServer(httpServer);
 // PRD §18: every 60 s (T7, T13, reservations, T16); the first tick runs now (E29 catch-up).
 startHousekeeping();
 
-httpServer.listen(env.PORT, () => {
-  console.log(`AROGYAflow server listening on http://localhost:${env.PORT}`);
+// Listen on every interface so phones on the same Wi-Fi can reach the demo (the
+// client's Vite proxy forwards /api and /socket.io here).
+httpServer.listen(env.PORT, '0.0.0.0', () => {
+  const lan = lanAddress();
+  console.log(
+    `AROGYAflow server listening on http://localhost:${env.PORT}` +
+      (lan ? ` and http://${lan}:${env.PORT}` : ''),
+  );
 });
+
+/** First non-internal IPv4 address (en0 first), or null when offline. */
+function lanAddress(): string | null {
+  const all = networkInterfaces();
+  const names = Object.keys(all).sort((a, b) => (a === 'en0' ? -1 : b === 'en0' ? 1 : 0));
+  for (const name of names) {
+    for (const i of all[name] ?? []) {
+      if (i.family === 'IPv4' && !i.internal) return i.address;
+    }
+  }
+  return null;
+}

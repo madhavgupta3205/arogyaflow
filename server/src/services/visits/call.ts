@@ -71,6 +71,7 @@ async function afterClaim(claimed: LeanVisit): Promise<void> {
     visitCalled({
       publicId: claimed.publicId,
       token,
+      roomCode: claimed.roomCode ?? '',
       roomName: await roomName(claimed.roomCode ?? ''),
       dept: claimed.deptCode,
       lane: claimed.lane,

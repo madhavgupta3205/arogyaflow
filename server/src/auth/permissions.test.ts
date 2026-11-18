@@ -17,13 +17,14 @@ const MATRIX: Record<Permission, [Scope | null, Scope | null, Scope | null, Scop
   demoControls: ['all', null, null, null],
   viewOwnVisit: [null, null, null, 'ownLink'],
   viewTvBoard: [null, null, null, 'all'],
+  viewRules: [null, null, null, 'all'],
 };
 const ACTORS: Actor[] = ['STAFF', 'DOCTOR', 'TECHNICIAN', 'PUBLIC'];
 
 describe('§4.2 permission matrix', () => {
   it('has exactly the 14 matrix rows', () => {
     expect(PERMISSION_KEYS.sort()).toEqual(Object.keys(MATRIX).sort());
-    expect(PERMISSION_KEYS).toHaveLength(14);
+    expect(PERMISSION_KEYS).toHaveLength(15);
   });
 
   const cases = Object.entries(MATRIX).flatMap(([action, scopes]) =>

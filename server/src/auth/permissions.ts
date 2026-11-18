@@ -43,6 +43,8 @@ export const PERMISSIONS = {
   viewOwnVisit: { PUBLIC: 'ownLink' },
   /** View TV board */
   viewTvBoard: { PUBLIC: 'all' },
+  /** View the rules of the queue (§13 F6, §17.9; Prompt 7) */
+  viewRules: { PUBLIC: 'all' },
 } as const satisfies Record<string, Partial<Record<Actor, Scope>>>;
 
 export type Permission = keyof typeof PERMISSIONS;

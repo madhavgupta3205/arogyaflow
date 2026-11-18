@@ -624,5 +624,140 @@
       }
     },
     "unsaved": "Unsaved notes stay on this screen until you complete, order tests or refer."
+  },
+  "patient": {
+    "pageTitle": "Your visit",
+    "yourToken": "Your token",
+    "dept": "Department",
+    "lane": "Lane",
+    "ahead_zero": "No one ahead of you",
+    "ahead_one": "1 person ahead of you",
+    "ahead_other": "{{count}} people ahead of you",
+    "estimate": "Estimated wait",
+    "minutes": "{{count}} min",
+    "minutesRange": "{{low}}–{{high}} min",
+    "maxWait": "Promise: after {{minutes}} min of waiting you move to the front of the queue.",
+    "almostTurn": "Almost your turn. Please stay near the waiting hall.",
+    "called": {
+      "title": "Go to {{room}} now",
+      "body": "Your token {{token}} has been called.",
+      "noRoom": "Go to your doctor's room now"
+    },
+    "inConsult": {
+      "title": "With the doctor",
+      "body": "With {{doctor}} in {{room}}",
+      "bodyNoDoctor": "In {{room}}"
+    },
+    "missed": {
+      "title": "You missed your call",
+      "body": "Please go to the registration desk within {{time}} to rejoin.",
+      "expired": "The time to rejoin has passed. Please ask at the registration desk."
+    },
+    "tests": {
+      "title": "Tests ordered",
+      "body": "Go to each place below. This page updates when your results are ready.",
+      "location": "{{place}} · {{floor}}",
+      "noLocation": "Ask at the registration desk",
+      "status": {
+        "ORDERED": "Pending",
+        "COMPLETED": "Done",
+        "CANCELLED": "Cancelled"
+      },
+      "floor": {
+        "Ground": "Ground floor",
+        "First": "First floor"
+      },
+      "heading": "Your tests"
+    },
+    "reportsReady": {
+      "title": "All reports ready",
+      "body": "Come to the registration desk to check in for review. Valid until {{date}}.",
+      "bodyNoDate": "Come to the registration desk to check in for review."
+    },
+    "done": {
+      "TREATED": "Visit complete",
+      "advice": "Advice",
+      "REFERRED": "You have been referred to another department. Please ask at the registration desk.",
+      "EMERGENCY": "Please go to Emergency (E-1).",
+      "NO_SHOW": "You did not come back after your call, so this visit is closed. Please ask at the registration desk.",
+      "EXPIRED": "The time to show your reports has passed, so this visit is closed. Please register again at the registration desk.",
+      "NOT_SEEN_DAY_END": "The OPD closed before you could be seen. Please come again on the next working day."
+    },
+    "doneTitle": "Visit closed",
+    "referred": "You were referred to {{dept}}. This is your new token.",
+    "alerts": {
+      "turnOn": "Turn on alerts",
+      "help": "Your phone will beep and vibrate when you are called. Keep this page open.",
+      "on": "Alerts on. Keep this page open."
+    },
+    "reconnecting": "Reconnecting… Your status may be out of date.",
+    "loading": "Loading your status",
+    "error": "Couldn't load your status. Retrying…",
+    "notFound": "This link isn't valid. Please ask at the registration desk.",
+    "timeline": {
+      "heading": "Your visit so far",
+      "step": {
+        "REGISTERED": "Registered",
+        "WAITING": "Waiting",
+        "CALLED": "Called",
+        "CONSULT": "Consult",
+        "TESTS": "Tests",
+        "REPORTS_READY": "Reports ready",
+        "REVIEW": "Review",
+        "DONE": "Done"
+      },
+      "state": {
+        "done": "Done",
+        "current": "Now",
+        "upcoming": "Next",
+        "skipped": "Not needed"
+      }
+    },
+    "test": {
+      "CBC": "Complete Blood Count",
+      "SUGAR": "Blood Sugar",
+      "KFT": "Kidney Function Test",
+      "LFT": "Liver Function Test",
+      "URINE": "Urine Routine",
+      "XRAY": "X-ray",
+      "CT": "CT Scan",
+      "MRI": "MRI (brain)",
+      "PET": "PET (brain)"
+    },
+    "rulesLink": "Rules of the queue"
+  },
+  "tv": {
+    "title": "OPD",
+    "nowCalling": "Now calling",
+    "lane": {
+      "URGENT_CARE": "Urgent care",
+      "GENERAL": "General",
+      "REPORTS_REVIEW": "Reports review"
+    },
+    "room": "Room {{room}}",
+    "noCalls": "No one called yet",
+    "noneWaiting": "None waiting",
+    "onBreak": "Doctors on break — your place is safe.",
+    "enableSound": "Enable sound",
+    "soundOn": "Sound on",
+    "soundOff": "Sound off",
+    "reconnecting": "Reconnecting…",
+    "loading": "Loading the board",
+    "error": "Couldn't load the board. Retrying…",
+    "ticker": {
+      "maxWait": "No one waits endlessly: after {{minutes}} minutes you move to the front.",
+      "interleave_one": "1 report review after every new patient.",
+      "interleave_other": "1 report review after every {{count}} new patients.",
+      "confirmed": "Urgent cases are confirmed by our staff."
+    }
+  },
+  "rules": {
+    "title": "Rules of the queue",
+    "intro": "How we decide who is called next. The same rules apply to everyone.",
+    "print": "Print poster",
+    "loading": "Loading the rules",
+    "error": "Couldn't load the rules. Retrying…",
+    "posterFooter": "See your own place in the queue: scan the QR code on your slip.",
+    "posterMore": "Each rule in full, on your phone: {{url}}"
   }
 }

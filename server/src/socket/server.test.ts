@@ -96,7 +96,13 @@ describe('Socket.IO server', () => {
     const onPatientChanged = next(patient.c, 'visit:changed');
     expect((await post('/queues/next', h.tokens.m1)).status).toBe(200);
 
-    const expected = { token: 'M-001', roomName: 'Room 101', dept: 'M', lane: 'NEW' };
+    const expected = {
+      token: 'M-001',
+      roomCode: '101',
+      roomName: 'Room 101',
+      dept: 'M',
+      lane: 'NEW',
+    };
     expect(await onTv).toEqual(expected);
     expect(await onPatient).toEqual(expected);
     expect(await onPatientChanged).toEqual({ publicId, status: 'CALLED' });

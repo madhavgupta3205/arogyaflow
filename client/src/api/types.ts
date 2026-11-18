@@ -13,6 +13,7 @@ import type {
   Role,
   Severity,
   TestOrderStatus,
+  VisitOutcome,
   VisitStatus,
   VisitTag,
 } from '@/lib/domain';
@@ -287,4 +288,102 @@ export interface RegisterBody {
   finalBand: Band;
   changeReason?: string;
   redFlagOverrideReason?: string;
+}
+
+// ---- §17.9 public routes (no auth; no personal data) ----
+
+/** §13 F1 public lane names; same mapping as the slip. */
+export type PublicLane = 'URGENT_CARE' | 'GENERAL' | 'REPORTS_REVIEW';
+
+export interface PublicPlace {
+  code: string;
+  name: string;
+  nameHi: string;
+  floor: string;
+}
+
+export type TimelineEvent =
+  | 'REGISTERED'
+  | 'CHECKED_IN'
+  | 'CALLED'
+  | 'CONSULT_STARTED'
+  | 'MISSED'
+  | 'TESTS_ORDERED'
+  | 'TEST_DONE'
+  | 'TEST_CANCELLED'
+  | 'COMPLETED';
+
+/** GET /public/visit/:publicId (§17.9 + Prompt 4/7 additions). */
+export interface PublicVisitCard {
+  publicId: string;
+  token: string | null;
+  dept: { code: DeptCode; name: string; nameHi: string };
+  lane: Lane;
+  publicLane: PublicLane;
+  status: VisitStatus;
+  outcome: VisitOutcome | null;
+  ahead: number | null;
+  almostTurn: boolean;
+  estimate: WaitEstimate | null;
+  room: PublicPlace | null;
+  doctorName: string | null;
+  tests: { testKey: string; name: string; status: TestOrderStatus; location: PublicPlace | null }[];
+  timeline: { event: TimelineEvent; at: string; testKey?: string }[];
+  reviewValidUntil: string | null;
+  maxWaitMinutes: number;
+  rejoinUntil: string | null;
+  advice: string | null;
+}
+
+/** §12.2 / E26: the old link after a referral. */
+export interface PublicRedirect {
+  redirectTo: string;
+}
+
+export interface TvCall {
+  token: string;
+  lane: Lane;
+  roomCode: string;
+  roomName: string;
+  roomNameHi: string;
+  calledAt: string;
+}
+
+export interface TvColumn {
+  dept: DeptCode;
+  name: string;
+  nameHi: string;
+  lastCalls: TvCall[];
+  nextUrgent: string[];
+  nextGeneral: string[];
+  nextReview: string[];
+  onBreak: boolean;
+}
+
+/** GET /public/tv (§17.9 + Prompt 7 additions). */
+export interface TvBoard {
+  depts: TvColumn[];
+  settings: { maxWaitMinutes: number; reviewInterleave: number; ttsOrder: string[] };
+}
+
+export interface RuleText {
+  title: string;
+  body: string;
+}
+
+/** GET /public/rules (§13 F6). */
+export interface PublicRule {
+  key: string;
+  mechanism: string | null;
+  en: RuleText;
+  hi: RuleText;
+}
+
+/** §15 `visit:called` payload (Prompt 7 adds roomCode). */
+export interface VisitCalledPayload {
+  token: string;
+  roomCode: string;
+  roomName: string;
+  dept: DeptCode;
+  lane: Lane;
 }

@@ -193,6 +193,11 @@ describe("public visit: only that visit's status card ('ownLink')", () => {
         'tests',
         'timeline',
         'reviewValidUntil',
+        // §17 additions, Prompt 7
+        'publicLane',
+        'maxWaitMinutes',
+        'rejoinUntil',
+        'advice',
       ].sort(),
     );
     expect(r.body).toMatchObject({
@@ -201,6 +206,10 @@ describe("public visit: only that visit's status card ('ownLink')", () => {
       ahead: 0,
       almostTurn: true,
       dept: { code: 'M' },
+      publicLane: 'GENERAL',
+      maxWaitMinutes: 90,
+      rejoinUntil: null,
+      advice: null,
     });
     const raw = JSON.stringify(r.body);
     for (const secret of [

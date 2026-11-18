@@ -54,6 +54,25 @@
   - Hands-on check of the Staff Desk passed. Hindi drafts (Prompt 5b) reviewed and approved.
   - **Tests:** 507 server (9 new), 199 client (5 new), 8 e2e (doctor-view extended).
 
+- **Prompt 7 — Patient page, TV board, voice, rules, LAN (2026-11-18):**
+  - **Patient page** `/p/:publicId` (`pages/patient/`, logic in `lib/patient-status.ts`):
+    - Status card for every status and outcome (WAITING, CALLED, IN_CONSULT, MISSED with a mm:ss countdown, TESTS_PENDING with location + floor + Pending/Done, REPORTS_READY, and COMPLETED treated / emergency / no-show / expired / day-end). Referral follows the new visit with "You were referred to {dept}. This is your new token."
+    - Full-screen CALLED alert; the beep and vibration are unlocked by "Turn on alerts". Plus the almost-your-turn banner, the 8-step timeline, "Reconnecting…" (E25) and the Rules link.
+  - **TV** `/tv?dept=M,O` (`pages/tv/`, `lib/tv.ts`):
+    - Rows: dept, Now calling (newest ≥ 120 px with a teal bar for 10 s from `calledAt`, then 2 earlier calls), Urgent care / General / Reports review with 8 tokens each at 44 px.
+    - Bilingual labels, "Doctors on break — your place is safe", an EN/HI ticker every 8 s, and Enable sound → Sound on/off (E28).
+  - **Voice** (`lib/speech.ts`, `hooks/use-speech.ts`): tokens read character by character. Hindi rooms are spoken as numbers ("एक सौ दो"), English rooms digit by digit. Order comes from `ttsOrder`; hi-IN/en-IN voice, else that language, else the default. A FIFO queue that never overlaps, with a 15 s guard against a lost `onend`.
+  - **Rules** `/rules` + `GET /public/rules`: 10 rules built from Settings (`services/public/rules.ts`), shown in the selected language. Print gives one bilingual A4 poster (named `@page poster`).
+  - **LAN:**
+    - Vite `host: true`, and `npm run dev` prints "AROGYAflow on this Wi-Fi: http://192.168.x.x:5173" plus the QR base.
+    - The slip QR uses `PUBLIC_BASE_URL` (env or `.env`), defaulting to the LAN address (`client/scripts/lan.ts`).
+    - The server listens on 0.0.0.0. Phones need only :5173 (the API goes through the proxy).
+  - **Toasts:** at most 2 (`lib/toast-queue.ts`).
+  - **Fix:** `useLiveUpdates` refetches on every connect, the first one included. An event sent between the first fetch and the room join was lost (found by the E25 e2e).
+  - **Tests:** 520 server (13 new), 252 client (53 new), 22 e2e (14 new):
+    - `e2e/public.spec.ts`: live ahead, CALLED ≤ 1 s, TV Now calling, referral redirect, language after reload, TV privacy scan, E28, rules EN/HI, E25.
+    - `e2e/public-shots.spec.ts`: every status × EN/HI at 390×844, TV busy/break/empty, rules phone + A4 PDF (asserts one page). Shared API helpers moved to `e2e/helpers.ts`.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -136,6 +155,12 @@
   - `GET /queues/:dept` rows: **`topReason`** (`triage.reasons[0]`, else null).
   - `POST /visits/:id/order-tests` and `POST /visits/:id/refer` also accept **`chiefComplaint`, `notes`, `advice`** (optional, same limits as complete). They go to `consult` (NEW lane) or `review` (REVIEW lane; appended, dated). Refer's `note` is still the referral note.
   - Review notes/advice (complete, order-tests, refer) are appended under a dated heading; earlier reviews are never overwritten.
+- **§17 / §15 additions (Prompt 7, approved 2026-11-18).** No personal data in any of them (allow-list test in `routes/scopes.test.ts`, TV scan in `e2e/public.spec.ts`):
+  - Public card: **`publicLane`** (`URGENT_CARE | GENERAL | REPORTS_REVIEW`, the slip mapping), **`maxWaitMinutes`**, **`rejoinUntil`** (MISSED only), **`advice`** (COMPLETED + TREATED only; `review.advice` for the REVIEW lane, else `consult.advice`).
+  - `GET /public/tv`: `nextNew` is split into **`nextUrgent`** + **`nextGeneral`** (computed §7.2 order, so a capped Priority/Routine patient stays on top of General), plus top-level **`settings: { maxWaitMinutes, reviewInterleave, ttsOrder }`**.
+  - `visit:called` payload: **`roomCode`**.
+  - **New `GET /public/rules`** → `{ rules: [{ key, mechanism, en: {title, body}, hi: {title, body} }] }` from Settings; new permission **`viewRules: { PUBLIC: 'all' }`**.
+  - §15: the Patient page also joins **`dept:{code}`** (public room), so "ahead" is live.
 - Prompt 5b answers:
   - Slip lane label: URGENT → "Urgent care", PRIORITY/ROUTINE → "General", review → "Reports review" (§13 F1/F2). Band, symptoms and patient details are never printed. Hospital name "AROGYA District Hospital" (§3).
   - Follow-up is auto-ticked (completed visit in that dept within `followUpLookbackDays`, and the name empty or matching the looked-up patient) until staff toggle it.
@@ -156,6 +181,16 @@
   - Result files are fetched with the Bearer header. Previews are data URLs (cached by TanStack Query); Open uses a blob URL in a new tab. No token ever goes in a URL.
   - `visit:changed` / `tests:changed` also invalidate the roster, so the active visit follows the doctor room.
 
+- Prompt 7 answers:
+  - TV lane tokens are 44 px, 8 per lane (approved deviation from arogya-ui "≥ 56 px": 3 depts × 3 lanes × 8 do not fit at 1080p otherwise). Now calling stays ≥ 120 px. Layout: a 200 px label column + one column per dept; rows of 88 / 312 px, then three equal lane rows.
+  - The patient page has a one-time "Turn on alerts" button (approved). Phones block sound/vibration until a tap, so without a tap we don't try at all (`userActivation`), which also keeps the console clean.
+  - The A4 poster is bilingual on one sheet (approved). To be readable from 2 m it prints each rule's **title** at 24 px. The titles were rewritten to stand alone with their numbers ("After 90 minutes, you go to the front"). The footer points to `/rules` for the full text.
+  - Tokens on the patient page, TV and slip use Plex Sans with tabular figures. In Plex Mono "O-043" reads as "0-043", and the bundled Plex Mono has no slashed zero.
+  - The TV is bilingual everywhere (EN + HI side by side), so it ignores the language toggle. The patient and rules pages follow the toggle (`arogya.lang`).
+  - Hindi test names live in `hi.json` (`patient.test.*`); English uses the server's catalogue name.
+  - The timeline shows the 8 §11.5 steps. A finished visit marks the steps it never needed as "Not needed". A REVIEW-lane visit has no first-consult times (T12 clears them, §16).
+  - The CALLED alert fires on a change into CALLED, including the first load while CALLED.
+
 - **Approved after the Prompt 5 review (2026-11-18):**
   - Queues: New and Review lanes stack below 1536 px, side by side from 1536 px (approved deviation from §11.2b "two columns").
   - No department suggestion (§8.2 "may suggest"); not planned.
@@ -171,24 +206,54 @@
 - The §8.7 output is now zod-validated; Prompt 9 still has to send the same schema as Ollama's `format`.
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
-- Not in this phase: §24 symptom templates (Prompt 13), fusion demo uploads and the §9.5 MRI+PET fusion trigger (Prompt 10), `/stats/today` payload and `/demo/*` (Prompt 13), `/public/rules` (Prompt 7).
+- Not in this phase: §24 symptom templates (Prompt 13), fusion demo uploads and the §9.5 MRI+PET fusion trigger (Prompt 10), `/stats/today` payload and `/demo/*` (Prompt 13), wayfinding / "Show me the way" (§11.5, §28).
 - Review check-in (T12) clears `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration drops out of the NEW-lane §7.7 average once it is reviewed (accepted for v0.1).
 - The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
 - `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
 - The server now needs local Mongo running (`brew services start mongodb-community`).
-- The styleguide patient-page sample has draft Hindi (आपका टोकन, आपसे पहले, अनुमानित प्रतीक्षा, मिनट, अब आपकी बारी है, कृपया कमरा 101 में जाएँ।, and the loading/error lines). It is styleguide-only; please review before Prompt 7 moves these into `hi.json`.
 - AppShell targets ≥ 1366 px. Below 768 px the nav collapses to icons (no overflow), but staff screens aren't designed for phones.
 - Table headers use weight 500, but Devanagari 500 isn't loaded (staff screens are English only).
 - With `llmStatus: OK` the server can't re-derive confidence (the LLM isn't re-run), so it accepts the client's value; and stored reasons cover only what the rules alone found. Prompt 9 should re-check both against the approved LLM additions.
 - If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
 - The client duplicate check uses `activeVisitsToday`, which only covers visits dated today. A same-dept REVIEW visit checked in from an earlier date is still blocked, but only by the server's 409 on Confirm (the message is the same).
 - Playwright full-page screenshots show the fixed sidebar cut off at 768 px (a capture artifact); the real page is fine.
-- Toasts (top-right, 5 s) can briefly cover the right end of the patient header (the band chip) when several stack up.
+- Toasts (top-right, 5 s) are capped at 2 (Prompt 7), but 2 can still briefly cover the right end of the patient header.
 - Seeded review notes have no dated heading (only new reviews get one).
 - The Doctor View needs the doctor on today's roster; otherwise it shows "You are not on today's roster" and no queue.
+- Voice announcements were checked through the spoken text (unit tests) and the queue, not by ear. Which hi-IN voice exists depends on the machine (macOS Chrome: "Lekha"); without one, Chrome reads the Hindi line with the default voice.
+- Local mongod (Homebrew service) runs with a 256 open-file soft limit. It crashed once ("Too many open files") during repeated e2e reseeds and brew restarted it. Raising the limit is a machine setting (launchd `maxfiles`), not changed.
+- iOS Safari has no Vibration API: the alert beeps only. Phone browsers may still throttle a page in the background, so the patient has to keep the page open (the help text says so).
+- LAN demo: the first time `npm run dev` listens on the Wi-Fi, macOS may ask to allow incoming connections for node. Allow it, or phones can't reach :5173. Hospital or college Wi-Fi with client isolation will block phone → Mac traffic (use a phone hotspot).
 
 ## Next step
-- Diagnostics Desk (§11.4). Doctor View shots: `npm run e2e -w client -- e2e/doctor-view.spec.ts` (saves `.shots/doctor-*.png`); error state: `npm run shots -w client -- --login anil@arogya.demo --size 1366x768 --viewport --api fail /doctor`.
+- Diagnostics Desk (§11.4). Public page shots: `npm run e2e -w client -- e2e/public-shots.spec.ts` (saves `.shots/patient-*`, `tv-*`, `rules-*` and `rules-poster-a4.pdf`). Phone demo: `npm run dev`, then open the printed Wi-Fi URL on the phone.
+
+## Review: Hindi drafts (Prompt 7) — please review
+Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.
+- Patient page: आपकी विज़िट · आपका टोकन · विभाग · कतार · आपसे पहले कोई नहीं / आपसे पहले 1 व्यक्ति / आपसे पहले {n} लोग · अनुमानित प्रतीक्षा · {low}–{high} मिनट · वादा: {n} मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा। · आपकी बारी आने वाली है। कृपया प्रतीक्षा कक्ष के पास रहें।
+- CALLED: अभी {room} में जाएँ · आपका टोकन {token} बुलाया गया है। · अभी अपने डॉक्टर के कमरे में जाएँ
+- In consult: डॉक्टर के साथ · {room} में {doctor} के साथ
+- Missed: आपकी बारी छूट गई · फिर से जुड़ने के लिए {mm:ss} के अंदर पंजीकरण काउंटर पर जाएँ। · फिर से जुड़ने का समय निकल गया। कृपया पंजीकरण काउंटर पर पूछें।
+- Tests: जाँचें लिखी गई हैं · नीचे दी गई हर जगह पर जाएँ। रिपोर्ट तैयार होने पर यह पेज अपने-आप बदल जाएगा। · बाकी / हो गई / रद्द · भूतल / पहली मंज़िल · test names: सीबीसी (पूर्ण रक्त गणना), ब्लड शुगर, किडनी फ़ंक्शन टेस्ट, लिवर फ़ंक्शन टेस्ट, पेशाब की जाँच, एक्स-रे, सीटी स्कैन, एमआरआई (दिमाग), पीईटी (दिमाग)
+- Reports ready: सारी रिपोर्ट तैयार हैं · रिपोर्ट दिखाने के लिए पंजीकरण काउंटर पर चेक-इन करें। {date} तक मान्य।
+- Closed: विज़िट बंद · आपकी विज़िट पूरी हुई · सलाह · आपको दूसरे विभाग में भेजा गया है। कृपया पंजीकरण काउंटर पर पूछें। · कृपया आपातकालीन विभाग (E-1) जाएँ। · बुलाए जाने के बाद आप वापस नहीं आए, इसलिए यह विज़िट बंद कर दी गई है। कृपया पंजीकरण काउंटर पर पूछें। · रिपोर्ट दिखाने का समय निकल गया, इसलिए यह विज़िट बंद कर दी गई है। कृपया पंजीकरण काउंटर पर फिर से पंजीकरण कराएँ। · आपकी बारी आने से पहले ओपीडी बंद हो गई। कृपया अगले कार्य दिवस पर फिर आएँ।
+- Referral, alerts, states: आपको {dept} में भेजा गया है। यह आपका नया टोकन है। · अलर्ट चालू करें · बुलाए जाने पर आपका फ़ोन बीप करेगा और वाइब्रेट होगा। यह पेज खुला रखें। · अलर्ट चालू हैं। यह पेज खुला रखें। · फिर से जुड़ रहे हैं… आपकी स्थिति पुरानी हो सकती है। · आपकी स्थिति लोड हो रही है · आपकी स्थिति लोड नहीं हो सकी। फिर से कोशिश कर रहे हैं… · यह लिंक सही नहीं है। कृपया पंजीकरण काउंटर पर पूछें।
+- Timeline: अब तक की विज़िट · पंजीकरण · प्रतीक्षा · बुलाया गया · डॉक्टर से परामर्श · जाँचें · रिपोर्ट तैयार · रिपोर्ट दिखाना · पूरा · हो गया / अभी / आगे / ज़रूरत नहीं · कतार के नियम
+- TV: ओपीडी · अभी बुलाया जा रहा है · कमरा {n} · अभी तक किसी को नहीं बुलाया · कोई इंतज़ार में नहीं · डॉक्टर ब्रेक पर हैं — आपकी जगह सुरक्षित है। · आवाज़ चालू करें · आवाज़ चालू / आवाज़ बंद · फिर से जुड़ रहे हैं… · बोर्ड लोड हो रहा है · बोर्ड लोड नहीं हो सका। फिर से कोशिश कर रहे हैं…
+- TV ticker: किसी को अंतहीन इंतज़ार नहीं: {n} मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा। · हर {n} नए मरीज़ों के बाद 1 रिपोर्ट दिखाने वाले मरीज़ की बारी। · तत्काल मामलों की पुष्टि हमारे कर्मचारी करते हैं।
+- Voice: "टोकन एम शून्य चार तीन, कृपया कमरा एक सौ दो में जाएँ।" Letter names ए बी सी डी ई एफ़ जी एच आई जे के एल एम एन ओ पी क्यू आर एस टी यू वी डब्ल्यू एक्स वाई ज़ेड; numbers 1–99 table in `lib/speech.ts`.
+- Rules page: कतार के नियम · अगला मरीज़ कैसे चुना जाता है। ये नियम सब पर एक जैसे लागू होते हैं। · पोस्टर प्रिंट करें · नियम लोड हो रहे हैं · नियम लोड नहीं हो सके। फिर से कोशिश कर रहे हैं… · कतार में अपनी जगह देखें: अपनी पर्ची का QR कोड स्कैन करें। · हर नियम पूरा, अपने फ़ोन पर: {url}
+- Rules (title — body), numbers from Settings:
+  1. तीन कतारें: तत्काल देखभाल, सामान्य, रिपोर्ट दिखाना — ये सबको दिखती हैं। आपकी पर्ची पर आपकी कतार लिखी है।
+  2. तत्काल देखभाल के हर मरीज़ की पुष्टि हमारे कर्मचारी करते हैं — फ़ैसला पंजीकरण काउंटर पर एक व्यक्ति करता है। कंप्यूटर केवल सुझाव देता है।
+  3. 90 मिनट के बाद आप सबसे आगे — किसी को अंतहीन इंतज़ार नहीं। 90 मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा।
+  4. इंतज़ार का समय हमेशा गिना जाता है — सामान्य कतार में आपकी जगह इस पर निर्भर है कि आपका मामला कितना ज़रूरी है और आप कितनी देर से इंतज़ार कर रहे हैं। जितना ज़्यादा इंतज़ार, उतना आगे।
+  5. हर 3 नए मरीज़ों के बाद 1 रिपोर्ट दिखाने वाला मरीज़ — जाँच की रिपोर्ट लेकर लौटे मरीज़ नए मरीज़ों के पीछे इंतज़ार में नहीं रहते।
+  6. बारी छूट गई? 30 मिनट के अंदर फिर से जुड़ें — पंजीकरण काउंटर पर आएँ, आपको कतार में आगे की ओर फिर से जगह मिलेगी। ऐसा एक बार किया जा सकता है।
+  7. रिपोर्ट दिखाना 7 दिन तक मान्य है — इससे पहले पंजीकरण काउंटर पर चेक-इन करें। आख़िरी तारीख़ आपके फ़ोन वाले पेज पर दिखती है।
+  8. अपनी जगह फ़ोन पर लाइव देखें — अपनी पर्ची का QR कोड स्कैन करें और देखें कि आपसे पहले कितने लोग हैं और लगभग कितना इंतज़ार है।
+  9. स्क्रीन पर केवल टोकन और कमरा, कभी नाम नहीं — आपका नाम, लक्षण या स्वास्थ्य जानकारी सार्वजनिक स्क्रीन पर कभी नहीं दिखती।
+  10. हर बदलाव कारण के साथ दर्ज होता है — मरीज़ की प्राथमिकता में हर बदलाव, हर अपवाद और बारी से पहले बुलाने का लिखित कारण देना होता है।
 
 ## Review: Hindi drafts (Prompt 5b) — approved 2026-11-18
 Slip and hospital strings in `client/src/i18n/hi.json` (reviewed and approved):
