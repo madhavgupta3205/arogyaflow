@@ -20,7 +20,7 @@ export default function StyleguidePublic() {
           <StatusCard card={patientFixture(name, now)} now={now} lang={lang} />
         </div>
       ))}
-      <Timeline card={patientFixture('tests-pending', now)} />
+      <Timeline card={patientFixture('tests-pending', now)} now={now} lang={lang} />
     </PublicShell>
   );
 }

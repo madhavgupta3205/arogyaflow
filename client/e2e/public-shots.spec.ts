@@ -117,6 +117,69 @@ test.describe('patient page shots (390×844)', () => {
   }
 });
 
+test.describe('patient page edge shots (390×844)', () => {
+  for (const lang of ['en', 'hi'] as const) {
+    test(`CALLED while offline; timeline from an earlier day · ${lang}`, async ({ browser }) => {
+      const ctx = await browser.newContext({ viewport: PHONE });
+      const page = await ctx.newPage();
+      await setLang(page, lang);
+      const errors = watchConsole(page);
+      const now = new Date();
+      const called = patientFixture('called', now);
+      const review = patientFixture('tests-pending', now);
+      const dayMs = 24 * 60 * 60_000;
+      // Tests ordered two days ago: those steps show their date before the time.
+      review.timeline = review.timeline.map((e) => ({
+        ...e,
+        at: new Date(Date.parse(e.at) - 2 * dayMs).toISOString(),
+      }));
+      await page.route('**/api/public/visit/*', (route) => {
+        const id = route.request().url().split('/').pop()!;
+        return route.fulfill({ json: id === called.publicId ? called : review });
+      });
+      // The first socket connects and joins, then drops; retries are refused: offline.
+      let joined = false;
+      await page.routeWebSocket(/\/socket\.io\//, (ws) => {
+        if (joined) return void ws.close();
+        const server = ws.connectToServer();
+        server.onMessage((m) => ws.send(m));
+        ws.onMessage((m) => {
+          server.send(m);
+          if (typeof m === 'string' && m.includes('"join"') && m.includes('dept:')) {
+            joined = true;
+            setTimeout(() => void ws.close(), 100);
+          }
+        });
+      });
+
+      await page.goto(`/p/${called.publicId}`);
+      const alert = page.getByTestId('called-alert');
+      await expect(alert).toBeVisible();
+      await expect(alert.getByTestId('called-reconnecting')).toBeVisible();
+      await noHorizontalOverflow(page);
+      await page.screenshot({
+        path: `${SHOTS}/patient-called-offline-${lang}@390x844.png`,
+        animations: 'disabled',
+      });
+
+      await page.goto(`/p/${review.publicId}`);
+      const steps = page.getByTestId('patient-timeline');
+      await expect(steps).toBeVisible();
+      const dateRe =
+        lang === 'en' ? /\d{1,2} [A-Z][a-z]{2}, \d{2}:\d{2}/ : /\d{1,2} \S+, \d{2}:\d{2}/;
+      await expect(steps.locator('li').first()).toContainText(dateRe);
+      expect(await clippedText(page, '[data-testid="patient-timeline"] li')).toEqual([]);
+      await noHorizontalOverflow(page);
+      await page.screenshot({
+        path: `${SHOTS}/patient-timeline-earlier-day-${lang}@390x844.png`,
+        fullPage: true,
+      });
+      expect(errors).toEqual([]);
+      await ctx.close();
+    });
+  }
+});
+
 test.describe('TV shots (1920×1080)', () => {
   for (const name of ['busy', 'break', 'empty'] as TvFixture[]) {
     test(name, async ({ browser }) => {
@@ -131,7 +194,13 @@ test.describe('TV shots (1920×1080)', () => {
       await expect(page.getByTestId('tv-ticker')).toBeVisible();
       if (name === 'busy')
         await expect(page.getByTestId('tv-now-M')).toHaveAttribute('data-fresh', 'true');
-      if (name === 'break') await expect(page.getByTestId('tv-break-O')).toBeVisible();
+      if (name === 'break') {
+        // §11.6: the break line sits on the dept's name row; Now calling keeps all 3 calls.
+        await expect(page.getByTestId('tv-col-O').getByTestId('tv-break-O')).toBeVisible();
+        await expect(page.getByTestId('tv-now-O').getByTestId('tv-break-O')).toHaveCount(0);
+        await expect(page.getByTestId('tv-now-O').locator('li')).toHaveCount(2); // + newest
+        expect(await clippedText(page, '[data-testid^="tv-col-"]')).toEqual([]);
+      }
       await noHorizontalOverflow(page);
       // Every lane cell and Now calling cell fits (no scrolling on the TV).
       expect(

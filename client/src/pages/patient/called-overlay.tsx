@@ -5,9 +5,17 @@ import { placeName, type Lang } from '@/lib/patient-status';
 
 // §11.5 CALLED: a full-screen alert "Go to Room 102 now". The one place a pulse is
 // allowed (arogya-ui §1). It stays until the status changes (consult starts or Not here);
-// the language toggle stays reachable.
+// the language toggle stays reachable. It covers the page, so it repeats "Reconnecting…" (E25).
 
-export function CalledOverlay({ card, lang }: { card: PublicVisitCard; lang: Lang }) {
+export function CalledOverlay({
+  card,
+  lang,
+  connected,
+}: {
+  card: PublicVisitCard;
+  lang: Lang;
+  connected: boolean;
+}) {
   const { t } = useTranslation();
   const room = placeName(card.room, lang);
   return (
@@ -28,6 +36,15 @@ export function CalledOverlay({ card, lang }: { card: PublicVisitCard; lang: Lan
         </p>
         <p className="text-xl">{t('patient.called.body', { token: card.token ?? '' })}</p>
         <p className="text-public">{lang === 'hi' ? card.dept.nameHi : card.dept.name}</p>
+        {!connected ? (
+          <p
+            role="status"
+            data-testid="called-reconnecting"
+            className="border-t border-status-attention-dot pt-3 text-public"
+          >
+            {t('patient.reconnecting')}
+          </p>
+        ) : null}
       </div>
     </div>
   );

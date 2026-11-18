@@ -3,6 +3,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import type { Band, DeptCode, DoctorStatus, Lane } from '@/lib/domain';
 import { isUnauthorized, LIVE_LIST, LIVE_SEARCH, SESSION_RETRY_MS } from '@/lib/live-query';
 import { qk } from '@/lib/socket-invalidation';
+import { clockOffsetMs } from '@/lib/tv';
 import type { TriageInputBody } from '@/lib/registration';
 import { ApiError, apiFetch } from './client';
 import type {
@@ -371,11 +372,24 @@ export function usePublicVisit(publicId: string) {
   });
 }
 
+/** The TV board plus how far the server clock is ahead of this screen's clock. */
+export type TvBoardData = TvBoard & { clockOffsetMs: number };
+
 /** §11.6 TV board for the given depts. */
 export function useTvBoard(depts: readonly DeptCode[]) {
   return useQuery({
     queryKey: qk.tv(depts),
-    queryFn: () => apiFetch<TvBoard>(`/public/tv?dept=${depts.join(',')}`, { auth: false }),
+    queryFn: async (): Promise<TvBoardData> => {
+      const sentAt = Date.now();
+      let date: string | null = null;
+      const board = await apiFetch<TvBoard>(`/public/tv?dept=${depts.join(',')}`, {
+        auth: false,
+        onResponse: (res) => {
+          date = res.headers.get('Date');
+        },
+      });
+      return { ...board, clockOffsetMs: clockOffsetMs(date, sentAt, Date.now()) };
+    },
     ...PUBLIC_LIVE,
   });
 }

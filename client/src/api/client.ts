@@ -25,7 +25,14 @@ export function onUnauthorized(l: Listener): () => void {
 
 export async function apiFetch<T>(
   path: string,
-  init: { method?: string; body?: unknown; signal?: AbortSignal; auth?: boolean } = {},
+  init: {
+    method?: string;
+    body?: unknown;
+    signal?: AbortSignal;
+    auth?: boolean;
+    /** Sees the raw response (e.g. its Date header) before the body is read. */
+    onResponse?: (res: Response) => void;
+  } = {},
 ): Promise<T> {
   const token = init.auth === false ? null : getToken();
   let res: Response;
@@ -43,6 +50,7 @@ export async function apiFetch<T>(
     if ((err as Error).name === 'AbortError') throw err;
     throw new ApiError(0, 'NETWORK', i18n.t('errors.network', { lng: 'en' }));
   }
+  init.onResponse?.(res);
   const text = await res.text();
   let data: unknown;
   try {

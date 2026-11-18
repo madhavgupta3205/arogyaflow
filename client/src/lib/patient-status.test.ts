@@ -7,8 +7,10 @@ import { VISIT_OUTCOMES, VISIT_STATUSES } from './domain';
 import {
   buildTimeline,
   canBeCalled,
+  calledAlertKey,
   cardKind,
   estimateText,
+  formatStepTime,
   shouldAlert,
   TIMELINE_STEPS,
 } from './patient-status';
@@ -41,12 +43,33 @@ describe('cardKind (§11.5 one card per status / outcome)', () => {
 });
 
 describe('alerts', () => {
-  it('fires only on a change into CALLED (also on first load while CALLED)', () => {
-    expect(shouldAlert('WAITING', 'CALLED')).toBe(true);
-    expect(shouldAlert(null, 'CALLED')).toBe(true);
-    expect(shouldAlert('CALLED', 'CALLED')).toBe(false);
-    expect(shouldAlert('CALLED', 'IN_CONSULT')).toBe(false);
-    expect(shouldAlert(null, 'WAITING')).toBe(false);
+  type AlertCard = Pick<PublicVisitCard, 'status' | 'timeline'>;
+  const reg = { event: 'REGISTERED' as const, at: '2026-11-18T04:00:00.000Z' };
+  const call1 = { event: 'CALLED' as const, at: '2026-11-18T04:30:00.000Z' };
+  const missed = { event: 'MISSED' as const, at: '2026-11-18T04:35:00.000Z' };
+  const call2 = { event: 'CALLED' as const, at: '2026-11-18T04:50:00.000Z' };
+  const waiting: AlertCard = { status: 'WAITING', timeline: [reg] };
+  const called1: AlertCard = { status: 'CALLED', timeline: [reg, call1] };
+  const called2: AlertCard = { status: 'CALLED', timeline: [reg, call1, missed, call2] };
+
+  it('fires for a call not yet alerted (also on first load while CALLED), once', () => {
+    expect(shouldAlert(null, waiting)).toBe(false);
+    expect(shouldAlert(null, called1)).toBe(true);
+    expect(calledAlertKey(called1)).toBe(call1.at);
+    expect(shouldAlert(calledAlertKey(called1), called1)).toBe(false); // refetch, same call
+    expect(shouldAlert(calledAlertKey(called1), { ...called1, status: 'IN_CONSULT' })).toBe(false);
+  });
+
+  it('CALLED → MISSED → rejoin → CALLED while offline: the phone only sees CALLED twice, and alerts again', () => {
+    const last = calledAlertKey(called1);
+    expect(shouldAlert(last, called2)).toBe(true);
+    expect(calledAlertKey(called2)).toBe(call2.at);
+  });
+
+  it('CALLED with no time in the timeline still alerts once', () => {
+    const bare: AlertCard = { status: 'CALLED', timeline: [reg] };
+    expect(shouldAlert(null, bare)).toBe(true);
+    expect(shouldAlert(calledAlertKey(bare), bare)).toBe(false);
   });
   it('the Turn on alerts button shows only while the patient can be called', () => {
     expect(VISIT_STATUSES.filter(canBeCalled)).toEqual(['WAITING']);
@@ -189,5 +212,22 @@ describe('public i18n (§14.1): every English key has a Hindi string', () => {
       (k) => !hiKeys.has(k) && !(section === 'slip' && englishOnly.has(k)),
     );
     expect(missing).toEqual([]);
+  });
+});
+
+describe('formatStepTime (timeline: date first when not today)', () => {
+  const today = new Date('2026-11-18T06:00:00Z'); // 11:30 IST
+  it('today: time only (IST)', () => {
+    expect(formatStepTime('2026-11-18T04:12:00Z', today, 'en')).toBe('09:42');
+  });
+  it('another day: date, then time, in the page language', () => {
+    expect(formatStepTime('2026-11-15T04:12:00Z', today, 'en')).toBe('15 Nov, 09:42');
+    expect(formatStepTime('2026-11-15T04:12:00Z', today, 'hi')).toBe('15 नवंबर, 09:42');
+  });
+  it('IST midnight decides the day, not UTC', () => {
+    // 2026-11-17T19:00Z is 00:30 IST on the 18th: today.
+    expect(formatStepTime('2026-11-17T19:00:00Z', today, 'en')).toBe('00:30');
+    // 2026-11-17T18:00Z is 23:30 IST on the 17th.
+    expect(formatStepTime('2026-11-17T18:00:00Z', today, 'en')).toBe('17 Nov, 23:30');
   });
 });

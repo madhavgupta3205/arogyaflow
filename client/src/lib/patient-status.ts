@@ -1,6 +1,7 @@
 // §11.5 Patient page logic (pure): which status card to show, the timeline, and
 // when to fire the CALLED alert. Copy lives in en.json / hi.json under `patient.*`.
 import type { PublicPlace, PublicVisitCard } from '@/api/types';
+import { formatClock, istDateKey } from './format';
 import type { VisitStatus } from './domain';
 import type { WaitEstimate } from './slip';
 
@@ -50,9 +51,24 @@ export function canBeCalled(status: VisitStatus): boolean {
   return status === 'WAITING';
 }
 
-/** Fire the beep + vibration only on a change into CALLED (also on the first load). */
-export function shouldAlert(prev: VisitStatus | null, next: VisitStatus): boolean {
-  return next === 'CALLED' && prev !== 'CALLED';
+/**
+ * The call the CALLED alert is for: the latest CALLED time in the timeline while the
+ * status is CALLED, else null. A second call (CALLED → MISSED → rejoin → CALLED) has a
+ * new time, so it alerts again even if the phone never saw the MISSED in between.
+ */
+export function calledAlertKey(card: Pick<PublicVisitCard, 'status' | 'timeline'>): string | null {
+  if (card.status !== 'CALLED') return null;
+  const last = card.timeline.filter((t) => t.event === 'CALLED').at(-1);
+  return last?.at ?? 'CALLED';
+}
+
+/** Fire the beep + vibration for a call that hasn't alerted yet (also on the first load). */
+export function shouldAlert(
+  lastAlerted: string | null,
+  card: Pick<PublicVisitCard, 'status' | 'timeline'>,
+): boolean {
+  const key = calledAlertKey(card);
+  return key !== null && key !== lastAlerted;
 }
 
 export type EstimateText =
@@ -171,4 +187,24 @@ export function buildTimeline(card: Card): TimelineRow[] {
     const state: StepState = i < cur ? 'done' : i === cur ? 'current' : 'upcoming';
     return { step, state, at: state === 'upcoming' ? null : times[step] };
   });
+}
+
+const stepDate = {
+  en: new Intl.DateTimeFormat('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Kolkata',
+  }),
+  hi: new Intl.DateTimeFormat('hi-IN', { day: 'numeric', month: 'long', timeZone: 'Asia/Kolkata' }),
+};
+
+/**
+ * A timeline step's time: "10:42" today; with the date first on another day (IST),
+ * "17 Nov, 10:42" / "17 नवंबर, 10:42" (a review visit's earlier steps, a day-old link).
+ */
+export function formatStepTime(at: string, now: Date, lang: Lang): string {
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return '–';
+  if (istDateKey(d) === istDateKey(now)) return formatClock(d);
+  return `${stepDate[lang].format(d)}, ${formatClock(d)}`;
 }

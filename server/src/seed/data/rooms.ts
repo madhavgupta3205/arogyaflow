@@ -17,7 +17,7 @@ export const ROOMS: {
   {
     code: 'G-REG',
     name: 'Registration Desk',
-    nameHi: 'पंजीकरण काउंटर',
+    nameHi: 'पंजीकरण (पर्ची) काउंटर',
     type: 'REGISTRATION',
     floor: 'Ground',
     mapX: 0,

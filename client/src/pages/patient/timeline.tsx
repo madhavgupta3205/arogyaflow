@@ -1,14 +1,13 @@
 import { CheckIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { PublicVisitCard } from '@/api/types';
-import { formatClock } from '@/lib/format';
-import { buildTimeline } from '@/lib/patient-status';
+import { buildTimeline, formatStepTime, type Lang } from '@/lib/patient-status';
 import { cn } from '@/lib/utils';
 
 // §11.5 timeline: Registered → Waiting → Called → Consult → Tests → Reports ready →
-// Review → Done. Completed steps are ticked with their times.
+// Review → Done. Completed steps are ticked with their times (date first if not today).
 
-export function Timeline({ card }: { card: PublicVisitCard }) {
+export function Timeline({ card, now, lang }: { card: PublicVisitCard; now: Date; lang: Lang }) {
   const { t } = useTranslation();
   const rows = buildTimeline(card);
   return (
@@ -51,7 +50,7 @@ export function Timeline({ card }: { card: PublicVisitCard }) {
               {t(`patient.timeline.step.${r.step}`)}
             </span>
             <span className="shrink-0 text-base text-muted-foreground tabular-nums">
-              {r.at ? formatClock(r.at) : t(`patient.timeline.state.${r.state}`)}
+              {r.at ? formatStepTime(r.at, now, lang) : t(`patient.timeline.state.${r.state}`)}
             </span>
           </li>
         ))}

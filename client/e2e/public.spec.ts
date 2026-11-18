@@ -240,6 +240,37 @@ test('rules page loads in English and Hindi', async ({ browser }) => {
   await ctx.close();
 });
 
+/** Proxies the page's Socket.IO websocket so a test can cut it (block) and allow it back. */
+async function controllableSocket(page: Page, room: string) {
+  let blocked = false;
+  let joined = 0;
+  const live: { close: () => Promise<void> }[] = [];
+  await page.routeWebSocket(/\/socket\.io\//, (ws) => {
+    if (blocked) {
+      void ws.close();
+      return;
+    }
+    const server = ws.connectToServer();
+    ws.onMessage((m) => {
+      // The page has joined its rooms (§15) once it sends this.
+      if (typeof m === 'string' && m.includes('"join"') && m.includes(room)) joined++;
+      server.send(m);
+    });
+    server.onMessage((m) => ws.send(m));
+    live.push(ws);
+  });
+  return {
+    joined: () => joined,
+    async block() {
+      blocked = true;
+      for (const ws of live.splice(0)) await ws.close();
+    },
+    unblock() {
+      blocked = false;
+    },
+  };
+}
+
 test('E25: socket loss shows Reconnecting…, and the page catches up on reconnect', async ({
   browser,
   request,
@@ -257,31 +288,14 @@ test('E25: socket loss shows Reconnecting…, and the page catches up on reconne
 
   const ctx = await browser.newContext({ viewport: PHONE });
   const page = await ctx.newPage();
-  let blocked = false;
-  let joinedDept = 0;
-  const live: { close: () => Promise<void> }[] = [];
-  await page.routeWebSocket(/\/socket\.io\//, (ws) => {
-    if (blocked) {
-      void ws.close();
-      return;
-    }
-    const server = ws.connectToServer();
-    ws.onMessage((m) => {
-      // The page has joined its visit + dept rooms (§15) once it sends this.
-      if (typeof m === 'string' && m.includes('"join"') && m.includes('dept:O')) joinedDept++;
-      server.send(m);
-    });
-    server.onMessage((m) => ws.send(m));
-    live.push(ws);
-  });
+  const sock = await controllableSocket(page, 'dept:O');
 
   await page.goto(`/p/${d.visit.publicId}`);
   await expect(page.getByTestId('status-card')).toHaveAttribute('data-kind', 'WAITING');
-  await expect.poll(() => joinedDept).toBeGreaterThan(0);
+  await expect.poll(sock.joined).toBeGreaterThan(0);
   await expect(page.getByTestId('reconnecting')).toHaveCount(0);
 
-  blocked = true;
-  for (const ws of live.splice(0)) await ws.close();
+  await sock.block();
   await expect(page.getByTestId('reconnecting')).toBeVisible();
   await expect(page.getByTestId('reconnecting')).toContainText('Reconnecting…');
 
@@ -289,14 +303,79 @@ test('E25: socket loss shows Reconnecting…, and the page catches up on reconne
   await apiPost(request, doctor, `/visits/${d.visit._id}/call`, { reason: 'e2e reconnect check' });
   await expect(page.getByTestId('called-alert')).toHaveCount(0);
 
-  blocked = false;
+  sock.unblock();
   await expect(page.getByTestId('reconnecting')).toHaveCount(0, { timeout: 15_000 });
   await expect(page.getByTestId('called-alert')).toBeVisible();
+  await expect(page.getByTestId('called-reconnecting')).toHaveCount(0);
+
+  // The CALLED overlay covers the page, so it shows "Reconnecting…" itself.
+  await sock.block();
+  await expect(page.getByTestId('called-alert').getByTestId('called-reconnecting')).toBeVisible();
+  await expect(page.getByTestId('called-reconnecting')).toContainText('Reconnecting…');
+  sock.unblock();
+  await expect(page.getByTestId('called-reconnecting')).toHaveCount(0, { timeout: 15_000 });
 
   // Leave Vikram free.
   await apiPost(request, doctor, `/visits/${d.visit._id}/start`);
   await apiPost(request, doctor, `/visits/${d.visit._id}/complete`, {});
   const visit = await request.get(`${API}/visits/${d.visit._id}`, { headers: bearer(doctor) });
   expect(visit.ok()).toBe(true);
+  await ctx.close();
+});
+
+test('CALLED alert repeats for a second call missed offline (CALLED → MISSED → rejoin → CALLED)', async ({
+  browser,
+  request,
+}) => {
+  const staff = await apiLogin(request, 'staff1@arogya.demo');
+  const doctor = await apiLogin(request, DOCTOR);
+  const d = await register(request, staff, {
+    name: 'Harleen Bajwa',
+    age: 29,
+    gender: 'F',
+    phone: '7033300005',
+    chips: ['SWELLING'],
+    deptCode: 'O',
+  });
+
+  const ctx = await browser.newContext({ viewport: PHONE });
+  const page = await ctx.newPage();
+  // Count alerts through the vibration they make.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __alerts: number };
+    w.__alerts = 0;
+    Object.defineProperty(navigator, 'vibrate', {
+      configurable: true,
+      value: (p: number | number[]) => {
+        if (Array.isArray(p)) w.__alerts++;
+        return true;
+      },
+    });
+  });
+  const alerts = () => page.evaluate(() => (window as unknown as { __alerts: number }).__alerts);
+  const sock = await controllableSocket(page, 'dept:O');
+
+  await page.goto(`/p/${d.visit.publicId}`);
+  await expect(page.getByTestId('status-card')).toHaveAttribute('data-kind', 'WAITING');
+  await page.getByTestId('alerts-on').click(); // the tap that unlocks sound + vibration
+  await expect.poll(sock.joined).toBeGreaterThan(0);
+
+  await callSpecific(request, doctor, d.visit._id);
+  await expect(page.getByTestId('called-alert')).toBeVisible();
+  await expect.poll(alerts).toBe(1);
+
+  // Offline through Not here → rejoin → called again: the page only ever sees CALLED.
+  await sock.block();
+  await expect(page.getByTestId('called-reconnecting')).toBeVisible();
+  await apiPost(request, doctor, `/visits/${d.visit._id}/not-here`);
+  await apiPost(request, staff, `/visits/${d.visit._id}/rejoin`);
+  await callSpecific(request, doctor, d.visit._id);
+  sock.unblock();
+  await expect(page.getByTestId('called-reconnecting')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByTestId('called-alert')).toBeVisible();
+  await expect.poll(alerts).toBe(2);
+
+  await apiPost(request, doctor, `/visits/${d.visit._id}/start`);
+  await apiPost(request, doctor, `/visits/${d.visit._id}/complete`, {});
   await ctx.close();
 });

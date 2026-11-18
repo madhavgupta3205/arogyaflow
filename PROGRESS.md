@@ -73,6 +73,17 @@
     - `e2e/public.spec.ts`: live ahead, CALLED ≤ 1 s, TV Now calling, referral redirect, language after reload, TV privacy scan, E28, rules EN/HI, E25.
     - `e2e/public-shots.spec.ts`: every status × EN/HI at 390×844, TV busy/break/empty, rules phone + A4 PDF (asserts one page). Shared API helpers moved to `e2e/helpers.ts`.
 
+- **Prompt 7 review fixes (2026-11-18):**
+  1. The CALLED alert is keyed by the latest CALLED time in the timeline (`calledAlertKey`), so CALLED → MISSED → rejoin → CALLED seen offline alerts again.
+  2. TV voice catch-up (`createCallAnnouncer`): when the board data changes, calls newer than the last announced one for that dept and ≤ 60 s old are spoken, oldest first. Deduplicated by token + calledAt (a live event and a board row within 15 s are the same call). The first load reads nothing out.
+  3. The TV break line is on the dept name row (name · Hindi name on one line); Now calling keeps all 3 calls.
+  4. The CALLED overlay shows "Reconnecting…" itself (E25).
+  5. The TV highlight uses the server clock: `clockOffsetMs` from the response Date header (`apiFetch` `onResponse`). It also runs 10 s from the visit:called event.
+  6. Timeline steps from another IST day show the date first: "16 Nov, 19:19" / "16 नवंबर, 19:19".
+  7. Patient-facing Hindi says "पंजीकरण (पर्ची) काउंटर" in hi.json, the rules/poster and the G-REG room name. There are tests in both i18n-sync and rules.
+  - **Tests:** 521 server, 269 client, 25 e2e. New e2e: the repeat alert (checked to fail without the fix), "Reconnecting…" in the overlay, break line placement, and shots of the overlay offline and an earlier-day timeline.
+  - **Seed check:** today has 0 WAITING in every dept (the seed only has past visits). All 6 rostered doctors are AVAILABLE, so the seed is unchanged.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -99,7 +110,7 @@
 - Reservations are checked at query time (preferred doctor OFF_DUTY or not rostered → open), so going off duty needs no write.
 - Transition functions take `ctx = { now, actor }`. Doctor actions on a called patient are limited to the doctor who called them.
 - `rejoinCount`, `rejoinPosition` and `rejoinedAt` are reset at review check-in (T12), so each waiting episode (NEW lane, then each review) gets its own one rejoin.
-- Hindi names (please review): M सामान्य चिकित्सा · O अस्थि रोग · N न्यूरोलॉजी · G-REG पंजीकरण काउंटर · G-WAIT प्रतीक्षा कक्ष · E-1 आपातकालीन विभाग · 101/102/103/201/202/301 कमरा NNN (matches §14.2 voice text) · L-1 नमूना संग्रह प्रयोगशाला · R-1 रेडियोलॉजी – एक्स-रे · R-2 रेडियोलॉजी – सीटी/एमआरआई · R-3 रेडियोलॉजी – पीईटी
+- Hindi names (please review): M सामान्य चिकित्सा · O अस्थि रोग · N न्यूरोलॉजी · G-REG पंजीकरण (पर्ची) काउंटर · G-WAIT प्रतीक्षा कक्ष · E-1 आपातकालीन विभाग · 101/102/103/201/202/301 कमरा NNN (matches §14.2 voice text) · L-1 नमूना संग्रह प्रयोगशाला · R-1 रेडियोलॉजी – एक्स-रे · R-2 रेडियोलॉजी – सीटी/एमआरआई · R-3 रेडियोलॉजी – पीईटी
 
 - Prompt 3 triage answers:
   - **Deviations from PRD §8.6 wording:**
@@ -219,6 +230,8 @@
 - Playwright full-page screenshots show the fixed sidebar cut off at 768 px (a capture artifact); the real page is fine.
 - Toasts (top-right, 5 s) are capped at 2 (Prompt 7), but 2 can still briefly cover the right end of the patient header.
 - Seeded review notes have no dated heading (only new reviews get one).
+- The seed has no visits dated today, so a manual test starts with empty queues. Register patients from the Staff Desk first.
+- The TV clock correction has 1 s precision (the Date header); a gap under 1 s is ignored.
 - The Doctor View needs the doctor on today's roster; otherwise it shows "You are not on today's roster" and no queue.
 - Voice announcements were checked through the spoken text (unit tests) and the queue, not by ear. Which hi-IN voice exists depends on the machine (macOS Chrome: "Lekha"); without one, Chrome reads the Hindi line with the default voice.
 - Local mongod (Homebrew service) runs with a 256 open-file soft limit. It crashed once ("Too many open files") during repeated e2e reseeds and brew restarted it. Raising the limit is a machine setting (launchd `maxfiles`), not changed.
@@ -228,16 +241,16 @@
 ## Next step
 - Diagnostics Desk (§11.4). Public page shots: `npm run e2e -w client -- e2e/public-shots.spec.ts` (saves `.shots/patient-*`, `tv-*`, `rules-*` and `rules-poster-a4.pdf`). Phone demo: `npm run dev`, then open the printed Wi-Fi URL on the phone.
 
-## Review: Hindi drafts (Prompt 7) — please review
+## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.
 - Patient page: आपकी विज़िट · आपका टोकन · विभाग · कतार · आपसे पहले कोई नहीं / आपसे पहले 1 व्यक्ति / आपसे पहले {n} लोग · अनुमानित प्रतीक्षा · {low}–{high} मिनट · वादा: {n} मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा। · आपकी बारी आने वाली है। कृपया प्रतीक्षा कक्ष के पास रहें।
 - CALLED: अभी {room} में जाएँ · आपका टोकन {token} बुलाया गया है। · अभी अपने डॉक्टर के कमरे में जाएँ
 - In consult: डॉक्टर के साथ · {room} में {doctor} के साथ
-- Missed: आपकी बारी छूट गई · फिर से जुड़ने के लिए {mm:ss} के अंदर पंजीकरण काउंटर पर जाएँ। · फिर से जुड़ने का समय निकल गया। कृपया पंजीकरण काउंटर पर पूछें।
+- Missed: आपकी बारी छूट गई · फिर से जुड़ने के लिए {mm:ss} के अंदर पंजीकरण (पर्ची) काउंटर पर जाएँ। · फिर से जुड़ने का समय निकल गया। कृपया पंजीकरण (पर्ची) काउंटर पर पूछें।
 - Tests: जाँचें लिखी गई हैं · नीचे दी गई हर जगह पर जाएँ। रिपोर्ट तैयार होने पर यह पेज अपने-आप बदल जाएगा। · बाकी / हो गई / रद्द · भूतल / पहली मंज़िल · test names: सीबीसी (पूर्ण रक्त गणना), ब्लड शुगर, किडनी फ़ंक्शन टेस्ट, लिवर फ़ंक्शन टेस्ट, पेशाब की जाँच, एक्स-रे, सीटी स्कैन, एमआरआई (दिमाग), पीईटी (दिमाग)
-- Reports ready: सारी रिपोर्ट तैयार हैं · रिपोर्ट दिखाने के लिए पंजीकरण काउंटर पर चेक-इन करें। {date} तक मान्य।
-- Closed: विज़िट बंद · आपकी विज़िट पूरी हुई · सलाह · आपको दूसरे विभाग में भेजा गया है। कृपया पंजीकरण काउंटर पर पूछें। · कृपया आपातकालीन विभाग (E-1) जाएँ। · बुलाए जाने के बाद आप वापस नहीं आए, इसलिए यह विज़िट बंद कर दी गई है। कृपया पंजीकरण काउंटर पर पूछें। · रिपोर्ट दिखाने का समय निकल गया, इसलिए यह विज़िट बंद कर दी गई है। कृपया पंजीकरण काउंटर पर फिर से पंजीकरण कराएँ। · आपकी बारी आने से पहले ओपीडी बंद हो गई। कृपया अगले कार्य दिवस पर फिर आएँ।
-- Referral, alerts, states: आपको {dept} में भेजा गया है। यह आपका नया टोकन है। · अलर्ट चालू करें · बुलाए जाने पर आपका फ़ोन बीप करेगा और वाइब्रेट होगा। यह पेज खुला रखें। · अलर्ट चालू हैं। यह पेज खुला रखें। · फिर से जुड़ रहे हैं… आपकी स्थिति पुरानी हो सकती है। · आपकी स्थिति लोड हो रही है · आपकी स्थिति लोड नहीं हो सकी। फिर से कोशिश कर रहे हैं… · यह लिंक सही नहीं है। कृपया पंजीकरण काउंटर पर पूछें।
+- Reports ready: सारी रिपोर्ट तैयार हैं · रिपोर्ट दिखाने के लिए पंजीकरण (पर्ची) काउंटर पर चेक-इन करें। {date} तक मान्य।
+- Closed: विज़िट बंद · आपकी विज़िट पूरी हुई · सलाह · आपको दूसरे विभाग में भेजा गया है। कृपया पंजीकरण (पर्ची) काउंटर पर पूछें। · कृपया आपातकालीन विभाग (E-1) जाएँ। · बुलाए जाने के बाद आप वापस नहीं आए, इसलिए यह विज़िट बंद कर दी गई है। कृपया पंजीकरण (पर्ची) काउंटर पर पूछें। · रिपोर्ट दिखाने का समय निकल गया, इसलिए यह विज़िट बंद कर दी गई है। कृपया पंजीकरण (पर्ची) काउंटर पर फिर से पंजीकरण कराएँ। · आपकी बारी आने से पहले ओपीडी बंद हो गई। कृपया अगले कार्य दिवस पर फिर आएँ।
+- Referral, alerts, states: आपको {dept} में भेजा गया है। यह आपका नया टोकन है। · अलर्ट चालू करें · बुलाए जाने पर आपका फ़ोन बीप करेगा और वाइब्रेट होगा। यह पेज खुला रखें। · अलर्ट चालू हैं। यह पेज खुला रखें। · फिर से जुड़ रहे हैं… आपकी स्थिति पुरानी हो सकती है। · आपकी स्थिति लोड हो रही है · आपकी स्थिति लोड नहीं हो सकी। फिर से कोशिश कर रहे हैं… · यह लिंक सही नहीं है। कृपया पंजीकरण (पर्ची) काउंटर पर पूछें।
 - Timeline: अब तक की विज़िट · पंजीकरण · प्रतीक्षा · बुलाया गया · डॉक्टर से परामर्श · जाँचें · रिपोर्ट तैयार · रिपोर्ट दिखाना · पूरा · हो गया / अभी / आगे / ज़रूरत नहीं · कतार के नियम
 - TV: ओपीडी · अभी बुलाया जा रहा है · कमरा {n} · अभी तक किसी को नहीं बुलाया · कोई इंतज़ार में नहीं · डॉक्टर ब्रेक पर हैं — आपकी जगह सुरक्षित है। · आवाज़ चालू करें · आवाज़ चालू / आवाज़ बंद · फिर से जुड़ रहे हैं… · बोर्ड लोड हो रहा है · बोर्ड लोड नहीं हो सका। फिर से कोशिश कर रहे हैं…
 - TV ticker: किसी को अंतहीन इंतज़ार नहीं: {n} मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा। · हर {n} नए मरीज़ों के बाद 1 रिपोर्ट दिखाने वाले मरीज़ की बारी। · तत्काल मामलों की पुष्टि हमारे कर्मचारी करते हैं।
@@ -245,12 +258,12 @@ Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/s
 - Rules page: कतार के नियम · अगला मरीज़ कैसे चुना जाता है। ये नियम सब पर एक जैसे लागू होते हैं। · पोस्टर प्रिंट करें · नियम लोड हो रहे हैं · नियम लोड नहीं हो सके। फिर से कोशिश कर रहे हैं… · कतार में अपनी जगह देखें: अपनी पर्ची का QR कोड स्कैन करें। · हर नियम पूरा, अपने फ़ोन पर: {url}
 - Rules (title — body), numbers from Settings:
   1. तीन कतारें: तत्काल देखभाल, सामान्य, रिपोर्ट दिखाना — ये सबको दिखती हैं। आपकी पर्ची पर आपकी कतार लिखी है।
-  2. तत्काल देखभाल के हर मरीज़ की पुष्टि हमारे कर्मचारी करते हैं — फ़ैसला पंजीकरण काउंटर पर एक व्यक्ति करता है। कंप्यूटर केवल सुझाव देता है।
+  2. तत्काल देखभाल के हर मरीज़ की पुष्टि हमारे कर्मचारी करते हैं — फ़ैसला पंजीकरण (पर्ची) काउंटर पर एक व्यक्ति करता है। कंप्यूटर केवल सुझाव देता है।
   3. 90 मिनट के बाद आप सबसे आगे — किसी को अंतहीन इंतज़ार नहीं। 90 मिनट से ज़्यादा इंतज़ार होने पर आपको सबसे पहले बुलाया जाएगा।
   4. इंतज़ार का समय हमेशा गिना जाता है — सामान्य कतार में आपकी जगह इस पर निर्भर है कि आपका मामला कितना ज़रूरी है और आप कितनी देर से इंतज़ार कर रहे हैं। जितना ज़्यादा इंतज़ार, उतना आगे।
   5. हर 3 नए मरीज़ों के बाद 1 रिपोर्ट दिखाने वाला मरीज़ — जाँच की रिपोर्ट लेकर लौटे मरीज़ नए मरीज़ों के पीछे इंतज़ार में नहीं रहते।
-  6. बारी छूट गई? 30 मिनट के अंदर फिर से जुड़ें — पंजीकरण काउंटर पर आएँ, आपको कतार में आगे की ओर फिर से जगह मिलेगी। ऐसा एक बार किया जा सकता है।
-  7. रिपोर्ट दिखाना 7 दिन तक मान्य है — इससे पहले पंजीकरण काउंटर पर चेक-इन करें। आख़िरी तारीख़ आपके फ़ोन वाले पेज पर दिखती है।
+  6. बारी छूट गई? 30 मिनट के अंदर फिर से जुड़ें — पंजीकरण (पर्ची) काउंटर पर आएँ, आपको कतार में आगे की ओर फिर से जगह मिलेगी। ऐसा एक बार किया जा सकता है।
+  7. रिपोर्ट दिखाना 7 दिन तक मान्य है — इससे पहले पंजीकरण (पर्ची) काउंटर पर चेक-इन करें। आख़िरी तारीख़ आपके फ़ोन वाले पेज पर दिखती है।
   8. अपनी जगह फ़ोन पर लाइव देखें — अपनी पर्ची का QR कोड स्कैन करें और देखें कि आपसे पहले कितने लोग हैं और लगभग कितना इंतज़ार है।
   9. स्क्रीन पर केवल टोकन और कमरा, कभी नाम नहीं — आपका नाम, लक्षण या स्वास्थ्य जानकारी सार्वजनिक स्क्रीन पर कभी नहीं दिखती।
   10. हर बदलाव कारण के साथ दर्ज होता है — मरीज़ की प्राथमिकता में हर बदलाव, हर अपवाद और बारी से पहले बुलाने का लिखित कारण देना होता है।

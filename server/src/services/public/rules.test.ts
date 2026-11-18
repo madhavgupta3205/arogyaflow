@@ -14,6 +14,12 @@ describe('buildRules (§13 F6, pure)', () => {
     expect(new Set(rules.map((r) => r.key)).size).toBe(rules.length);
   });
 
+  it('Hindi names the registration counter "पंजीकरण (पर्ची) काउंटर" (approved wording)', () => {
+    const hiText = rules.map((r) => `${r.hi.title} ${r.hi.body}`).join('\n');
+    expect(hiText).toContain('पंजीकरण (पर्ची) काउंटर');
+    expect(hiText).not.toMatch(/पंजीकरण काउंटर/);
+  });
+
   it('states F1–F5, F7, F8 (F6 is the page itself)', () => {
     expect(rules.map((r) => r.mechanism).filter(Boolean)).toEqual([
       'F1',

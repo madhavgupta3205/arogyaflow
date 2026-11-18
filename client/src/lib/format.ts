@@ -58,6 +58,13 @@ export function formatDateTime(value: Date | string | number | null | undefined)
   return d === '–' ? d : `${d}, ${formatClock(value)}`;
 }
 
+const dateKeyFormat = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' });
+
+/** "2026-11-18": the IST calendar date of an instant (to compare days). */
+export function istDateKey(at: Date): string {
+  return dateKeyFormat.format(at);
+}
+
 /** "09:05" → minutes since midnight; null if malformed. */
 export function hhmmToMinutes(hhmm: string): number | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());

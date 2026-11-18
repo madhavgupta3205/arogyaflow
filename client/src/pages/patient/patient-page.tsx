@@ -10,8 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useCalledAlert } from '@/hooks/use-alert';
 import { useLiveUpdates, useNow } from '@/hooks/use-socket';
-import type { VisitStatus } from '@/lib/domain';
-import { canBeCalled, shouldAlert, type Lang } from '@/lib/patient-status';
+import { calledAlertKey, canBeCalled, shouldAlert, type Lang } from '@/lib/patient-status';
 import { patientRooms } from '@/lib/socket-invalidation';
 import { CalledOverlay } from './called-overlay';
 import { StatusCard } from './status-card';
@@ -55,14 +54,16 @@ export default function PatientPage() {
     auth: false,
   });
 
-  // Beep + vibrate on a change into CALLED while the page is open.
-  const prevStatus = React.useRef<VisitStatus | null>(null);
-  const status = card?.status ?? null;
+  // Beep + vibrate once per call while the page is open. Keyed by the latest CALLED time,
+  // so a second call alerts even if the phone was offline through MISSED → rejoin.
+  const lastAlerted = React.useRef<string | null>(null);
   React.useEffect(() => {
-    if (!status) return;
-    if (shouldAlert(prevStatus.current, status)) fireAlert();
-    prevStatus.current = status;
-  }, [status, fireAlert]);
+    if (!card) return;
+    if (shouldAlert(lastAlerted.current, card)) {
+      fireAlert();
+      lastAlerted.current = calledAlertKey(card);
+    }
+  }, [card, fireAlert]);
 
   React.useEffect(() => {
     document.title = card?.token
@@ -119,8 +120,10 @@ export default function PatientPage() {
               </div>
             )
           ) : null}
-          <Timeline card={card} />
-          {card.status === 'CALLED' ? <CalledOverlay card={card} lang={lang} /> : null}
+          <Timeline card={card} now={now} lang={lang} />
+          {card.status === 'CALLED' ? (
+            <CalledOverlay card={card} lang={lang} connected={connected} />
+          ) : null}
         </>
       ) : notFound ? (
         <section className="rounded-lg border border-border bg-surface p-5">

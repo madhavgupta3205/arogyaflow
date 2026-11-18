@@ -129,4 +129,12 @@ describe('i18n keys used in the UI exist', () => {
   it('staff-facing English has no exclamation marks (arogya-ui §1)', () => {
     expect(JSON.stringify(en)).not.toContain('!');
   });
+
+  it('patient-facing Hindi calls the registration counter "पंजीकरण (पर्ची) काउंटर"', () => {
+    const text = JSON.stringify(hi);
+    expect(text).toContain('पंजीकरण (पर्ची) काउंटर');
+    expect(text).not.toMatch(/पंजीकरण काउंटर/);
+    const rooms = server('seed/data/rooms.ts');
+    expect(rooms).toContain("nameHi: 'पंजीकरण (पर्ची) काउंटर'");
+  });
 });
