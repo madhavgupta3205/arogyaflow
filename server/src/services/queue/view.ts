@@ -61,6 +61,8 @@ function visitRow(v: LeanVisit, patients: Map<string, PatientInfo>) {
     reviewReservedUntil: v.reviewReservedUntil ?? null,
     confidence: v.triage?.confidence,
     redFlags: v.triage?.redFlags ?? [],
+    // §17 addition (Prompt 6, §11.3 "top reason"). STAFF/DOCTOR route only.
+    topReason: v.triage?.reasons?.[0] ?? null,
   };
 }
 

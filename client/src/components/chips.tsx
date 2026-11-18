@@ -197,3 +197,21 @@ export function ConfidenceBadge({
     </span>
   );
 }
+
+// Prompt 6, §11.3 "reserved-to-me first, marked Yours": a review reserved to this doctor
+// (§7.3). Status-chip shape in the review-lane (sky) tone, with a text label.
+export function YoursChip({ className, ...props }: React.ComponentProps<'span'>) {
+  return (
+    <span
+      data-testid="yours-chip"
+      className={cn(
+        'inline-flex h-5 shrink-0 items-center rounded-md border px-1.5 text-xs font-semibold whitespace-nowrap',
+        TONE_CLASS.active.chip,
+        className,
+      )}
+      {...props}
+    >
+      {en.doctor.queue.yours}
+    </span>
+  );
+}

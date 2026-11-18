@@ -44,6 +44,7 @@ export interface Room {
 export interface Settings {
   maxWaitMinutes: number;
   missedRejoinMinutes: number;
+  reviewReservationMinutes: number;
   maxRejoins: number;
   followUpLookbackDays: number;
   registrationCloseTime: string;
@@ -86,6 +87,12 @@ export interface LookupResponse {
   activeVisitsToday: LookupVisit[];
 }
 
+export interface VisitNotes {
+  chiefComplaint?: string;
+  notes?: string;
+  advice?: string;
+}
+
 export interface Visit {
   _id: string;
   publicId: string;
@@ -106,6 +113,12 @@ export interface Visit {
   preferredDoctorId?: string;
   reviewReservedUntil?: string;
   reviewValidUntil?: string;
+  doctorId?: string;
+  consultStartAt?: string;
+  consultEndAt?: string;
+  referredFromVisitId?: string;
+  consult?: VisitNotes;
+  review?: VisitNotes;
   triage: {
     chips: ChipKey[];
     freeText?: string;
@@ -151,6 +164,10 @@ export interface QueueRow {
   rejoinCount: number;
   confidence?: Confidence;
   redFlags: RedFlagKey[];
+  /** §17 addition (Prompt 6): first triage reason. */
+  topReason: string | null;
+  preferredDoctorId: string | null;
+  reviewReservedUntil: string | null;
   waitMinutes: number;
   capped?: boolean;
   ahead?: number;
@@ -197,6 +214,15 @@ export interface RosterRow {
   status: DoctorStatus;
   currentToken: string | null;
   currentStatus: VisitStatus | null;
+  /** §17 additions (Prompt 6): the doctor's CALLED / IN_CONSULT visit and "Seen today". */
+  currentVisitId: string | null;
+  seenToday: number;
+}
+
+export interface Doctor {
+  _id: string;
+  name: string;
+  deptCode: DeptCode;
 }
 
 export interface HandoffItem {
@@ -221,10 +247,35 @@ export interface SearchResult {
   preferredDoctorName: string | null;
 }
 
+export interface ResultFile {
+  path: string;
+  mimeType: string;
+  originalName: string;
+  size: number;
+}
+
+export interface TestOrder {
+  _id: string;
+  visitId: string;
+  testKey: string;
+  category: 'LAB' | 'RADIOLOGY';
+  status: TestOrderStatus;
+  locationCode: string;
+  orderedAt: string;
+  note?: string;
+  files: ResultFile[];
+  completedAt?: string;
+  resultNote?: string;
+  cancelReason?: string;
+}
+
 export interface VisitDetail {
   visit: Visit;
   patient: Patient | null;
-  tests: { _id: string; testKey: string; status: TestOrderStatus; locationCode: string }[];
+  tests: TestOrder[];
+  /** DOCTOR only (§4.2): earlier visits of the patient, newest first, and their tests. */
+  history?: Visit[];
+  historyTests?: TestOrder[];
 }
 
 export interface RegisterBody {

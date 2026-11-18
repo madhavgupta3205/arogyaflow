@@ -71,3 +71,30 @@ export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
   return i18n.t('errors.network', { lng: 'en' });
 }
+
+/** GET a binary (e.g. a §9.5 result file) with the Bearer token; never puts the token in a URL. */
+export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
+  const token = getToken();
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      ...(signal ? { signal } : {}),
+    });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') throw err;
+    throw new ApiError(0, 'NETWORK', i18n.t('errors.network', { lng: 'en' }));
+  }
+  if (!res.ok) {
+    if (res.status === 401 && token) {
+      setToken(null);
+      for (const l of unauthorizedListeners) l();
+    }
+    throw new ApiError(
+      res.status,
+      'HTTP_ERROR',
+      i18n.t('errors.unknown', { lng: 'en', status: res.status }),
+    );
+  }
+  return res.blob();
+}

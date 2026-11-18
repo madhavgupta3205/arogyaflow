@@ -19,7 +19,8 @@ import { useStaffT } from '@/i18n/use-staff-t';
 import { buildChangeReason, EMPTY_REASON, type ReasonValue } from '@/lib/change-reason';
 import type { Band } from '@/lib/domain';
 
-// §11.2b Change band (reason required, §8.9 reasons, audited server-side as BAND_CHANGED).
+// §11.2b / §11.3 Change band (reason required, §8.9 reasons, audited server-side as
+// BAND_CHANGED). Shared by the Staff Desk Queues page and the Doctor View.
 
 interface Target {
   id: string;

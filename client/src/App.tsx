@@ -5,6 +5,7 @@ import { AuthProvider } from '@/auth/auth-provider';
 import { HomeRedirect, RequireRole } from '@/auth/require-role';
 import LoginPage from '@/pages/login/login-page';
 import { RolePlaceholder } from '@/pages/placeholder-page';
+import DoctorPage from '@/pages/doctor/doctor-page';
 import StaffLayout from '@/pages/staff/staff-layout';
 import RegisterPage from '@/pages/staff/register/register-page';
 import QueuesPage from '@/pages/staff/queues/queues-page';
@@ -53,7 +54,7 @@ export function App() {
                 </Route>
               </Route>
               <Route element={<RequireRole role="DOCTOR" />}>
-                <Route path="/doctor" element={<RolePlaceholder titleKey="doctorTitle" />} />
+                <Route path="/doctor" element={<DoctorPage />} />
               </Route>
               <Route element={<RequireRole role="TECHNICIAN" />}>
                 <Route

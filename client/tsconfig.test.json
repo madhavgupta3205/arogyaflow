@@ -9,5 +9,5 @@
     "types": ["node"],
     "paths": { "@/*": ["./src/*"] }
   },
-  "include": ["src/**/*.test.ts", "src/lib/**/*.ts"]
+  "include": ["src/**/*.test.ts", "src/lib/**/*.ts", "src/api/types.ts"]
 }

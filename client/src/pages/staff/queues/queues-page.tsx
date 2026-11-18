@@ -22,7 +22,7 @@ import { useStaffT } from '@/i18n/use-staff-t';
 import { DEPT_CODES, type Band, type DeptCode, type Lane } from '@/lib/domain';
 import { rowTags } from '@/lib/queue';
 import { cn } from '@/lib/utils';
-import { ChangeBandDialog } from './change-band-dialog';
+import { ChangeBandDialog } from '@/components/change-band-dialog';
 import { VisitDetailsDialog } from './visit-details-dialog';
 
 // §11.2b Queues: tabs per department; New lane (computed order) and Review lane;

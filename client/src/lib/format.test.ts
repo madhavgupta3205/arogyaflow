@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatClock, formatMinutes, formatRange, minutesBetween } from './format';
+import { formatClock, formatMinutes, formatRange, minutesBetween, formatElapsed } from './format';
 
 describe('formatClock', () => {
   it('shows 24-hour IST time as HH:MM', () => {
@@ -53,5 +53,14 @@ describe('minutesBetween', () => {
   it('floors whole minutes and never goes negative', () => {
     expect(minutesBetween('2026-11-17T10:00:00Z', '2026-11-17T10:42:59Z')).toBe(42);
     expect(minutesBetween('2026-11-17T11:00:00Z', '2026-11-17T10:00:00Z')).toBe(0);
+  });
+});
+
+describe('formatElapsed (timer since call)', () => {
+  it('is mm:ss under an hour and h:mm:ss after, never negative', () => {
+    expect(formatElapsed(0)).toBe('00:00');
+    expect(formatElapsed(161_000)).toBe('02:41');
+    expect(formatElapsed(3_761_000)).toBe('1:02:41');
+    expect(formatElapsed(-5000)).toBe('00:00');
   });
 });

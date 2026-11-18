@@ -32,6 +32,15 @@
 
 - **Prompt 5 review fixes (2026-11-18):** (1) Route guards no longer render a blank page: "Checking your session…" while `/auth/me` is pending; any failure other than 401 shows "Couldn't check your session. Retrying…" with Retry now + Sign out, and re-checks every 5 s (`SESSION_RETRY_MS`). AuthProvider exposes `isError`/`refetch`; the guard logic is `sessionGate()` in `lib/auth.ts`. (2) Follow-up auto-tick uses the same name guard as `findDuplicate` (a family member on the same phone isn't ticked). (3) Check-in search refetches on the 60 s live-list interval (`lib/live-query.ts`); §15 socket rooms unchanged. (4) `--slip-bg`/`--slip-fg` tokens for the slip and the QR fill; a test now fails on any raw palette class, hex or rgb() in `src/`. `npm run shots` gained `--auth fail|hang` (forces `/api/auth/me`). Tests: 493 server, 151 client (80 new, most of them the per-file colour scan), 7 e2e (4 new in `e2e/session.spec.ts`).
 
+- **Prompt 6 — Doctor View (2026-11-18):** `/doctor` (§11.3) replaces the placeholder. Code: `client/src/pages/doctor/`, pure logic in `lib/doctor.ts`.
+  - **Top bar:** name, dept, room, the status toggle (disabled with a Busy chip while a patient is active) and 4 counters.
+  - **Left panel:** live New and Review lanes. Reviews reserved to me come first with a "Yours" chip; reviews reserved for another doctor show "Reserved for Dr X until 10:42". Rows show token, name, age, band, tags, waited time and top reason. The big Call next button says why it is disabled. The row menu opens Call specific (reason ≥ 5 chars).
+  - **Right panel:** CALLED (timer since call, Start consult, Not here); consult (masked phone, triage card, expandable history, prefilled chief complaint, notes, advice; Complete, Order tests, Refer, Change band); review (first-consult notes, tests with result-file previews and Open, review notes and advice; Complete, Order more tests, Refer). Two labelled empty slots: fusion viewer (Prompt 10) and case history summary (Prompt 12).
+  - **Sockets:** joins `dept:{own}` + `doctor:{own id}`.
+  - **New design-system parts** (all in `/dev/styleguide` → Doctor View parts): `YoursChip`, `ElapsedTimer`, `ReservedSlot`, `ResultFiles` (Bearer blob fetch), `ui/dropdown-menu`. `ChangeBandDialog` moved to `components/` and is shared with the Staff Desk.
+  - **Fix:** `cn()` now knows the custom type scale (`text-public`, `text-table`, …). tailwind-merge was reading these as colours and dropping the real text colour, e.g. the white label of a `size="touch"` button.
+  - **Tests:** 498 server (5 new), 194 client (43 new), 8 e2e (`e2e/doctor-view.spec.ts` new).
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -109,6 +118,9 @@
   - `GET /visits/search`: each result has `tests[]` (`testKey`, `status`, `locationCode`) and `preferredDoctorName`. COMPLETED/`EXPIRED` visits with `reviewValidUntil` within `followUpLookbackDays` are also returned.
   - `POST /visits/:id/check-in`: returns `{ visit, slip }`. The slip uses the registration shape with `lane: 'REVIEW'`, the review token and estimate, `preferredDoctorName` and `reviewReservedUntil` (one `buildSlip` in `services/registration/slip.ts`).
   - **New `GET /visits/emergency/today`** (STAFF, `registerPatient`): `{ items: [{ visitId, at, patient{name,age,gender}, deptCode, redFlags, staffName }] }`, oldest first. `staffName` comes from the REDIRECT_EMERGENCY audit entry.
+- **§17 additions (Prompt 6, approved 2026-11-18).** STAFF/DOCTOR routes only; public routes and socket payloads gain none of them (tested in `routes/doctorView.test.ts`):
+  - `GET /roster/today` rows: **`currentVisitId`** (the doctor's CALLED/IN_CONSULT visit) and **`seenToday`**. `seenToday` = today's CALL_NEXT + CALL_SPECIFIC audit entries by that doctor, minus NOT_HERE, minus a patient still CALLED (definition (a): consults started today, so a review counts again).
+  - `GET /queues/:dept` rows: **`topReason`** (`triage.reasons[0]`, else null).
 - Prompt 5b answers:
   - Slip lane label: URGENT → "Urgent care", PRIORITY/ROUTINE → "General", review → "Reports review" (§13 F1/F2). Band, symptoms and patient details are never printed. Hospital name "AROGYA District Hospital" (§3).
   - Follow-up is auto-ticked (completed visit in that dept within `followUpLookbackDays`, and the name empty or matching the looked-up patient) until staff toggle it.
@@ -119,6 +131,15 @@
   - With `llmStatus` SKIPPED there is no summary and no note; FAILED shows "AI fallback used".
   - JWT in localStorage `arogya.token`. Staff screens use a fixed-English `t` (`useStaffT`) whatever the language toggle says.
   - Department codes in tables are in Plex Sans (in Plex Mono, "O" reads as zero).
+
+- Prompt 6 answers:
+  - Chief complaint prefill = the triage `summaryEn` when present. Otherwise "symptoms · duration · severity" plus the free text (the LLM is always SKIPPED until Prompt 9). Editable.
+  - Reviews reserved for another doctor stay in the list after mine, with a muted "Reserved for …" line. Call next skips them; Call specific may still take them.
+  - The Doctor View is English only (§14.1): `doctor.*` keys in `en.json`, via `useStaffT`.
+  - The left pane is a two-line list, not a table: at 1366 px it is about 435 px wide, too narrow for 7 columns.
+  - Calls show no success toast, because the right panel switching to CALLED is the feedback. "No patients waiting" and errors are toasts.
+  - Result files are fetched with the Bearer header. Previews are data URLs (cached by TanStack Query); Open uses a blob URL in a new tab. No token ever goes in a URL.
+  - `visit:changed` / `tests:changed` also invalidate the roster, so the active visit follows the doctor room.
 
 - **Approved after the Prompt 5 review (2026-11-18):**
   - Queues: New and Review lanes stack below 1536 px, side by side from 1536 px (approved deviation from §11.2b "two columns").
@@ -147,9 +168,12 @@
 - If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
 - The client duplicate check uses `activeVisitsToday`, which only covers visits dated today. A same-dept REVIEW visit checked in from an earlier date is still blocked, but only by the server's 409 on Confirm (the message is the same).
 - Playwright full-page screenshots show the fixed sidebar cut off at 768 px (a capture artifact); the real page is fine.
+- §17.5 `order-tests` and `refer` take only `notes` / `note`. Before Order tests, the dialog's clinical notes are prefilled with "Chief complaint: …" plus the clinical notes typed on screen, so nothing typed is lost, but `consult.chiefComplaint` stays empty on that visit. Advice typed before Order tests or Refer is not saved. A Refer saves none of the consult fields (only the referral note).
+- Toasts sit bottom-right for 5 s and can cover the last action-bar button (Refer / Change band) for that time.
+- The Doctor View needs the doctor on today's roster; otherwise it shows "You are not on today's roster" and no queue.
 
 ## Next step
-- Doctor View (§11.3). Session-check states: `npm run shots -w client -- --login staff1@arogya.demo --size 1366x768 --api fail --auth fail /staff/register` (or `--auth hang`).
+- Diagnostics Desk (§11.4). Doctor View shots: `npm run e2e -w client -- e2e/doctor-view.spec.ts` (saves `.shots/doctor-*.png`); error state: `npm run shots -w client -- --login anil@arogya.demo --size 1366x768 --viewport --api fail /doctor`.
 
 ## Review: Hindi drafts (Prompt 5b)
 Slip and hospital strings in `client/src/i18n/hi.json` are drafts; please review:

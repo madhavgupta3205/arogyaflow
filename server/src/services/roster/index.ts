@@ -1,6 +1,8 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
-import { istDate } from '../../lib/date.js';
+import { istDate, istDateTime } from '../../lib/date.js';
+import { AuditLog } from '../../models/AuditLog.js';
+import { User } from '../../models/User.js';
 import { HttpError } from '../../lib/errors.js';
 import { Doctor } from '../../models/Doctor.js';
 import { Room } from '../../models/Room.js';
@@ -22,11 +24,44 @@ export const rosterPatchSchema = z
   });
 export type RosterPatch = z.infer<typeof rosterPatchSchema>;
 
+/**
+ * §11.3 "Seen today" (§17 addition, Prompt 6, approved definition (a)): consults this
+ * doctor started today = today's CALL_NEXT / CALL_SPECIFIC entries, minus NOT_HERE
+ * entries, minus the patient still CALLED (not started yet). A review counts again. Pure.
+ */
+export function seenTodayCount(c: { calls: number; notHere: number; calledNow: number }): number {
+  return Math.max(0, c.calls - c.notHere - c.calledNow);
+}
+
+/** Per doctor: today's call / not-here audit counts (actor = the doctor's user). */
+async function auditCountsToday(doctorIds: Types.ObjectId[], now: Date) {
+  const users = await User.find({ doctorId: { $in: doctorIds } }, { doctorId: 1 }).lean();
+  const doctorOfUser = new Map(users.map((u) => [u._id.toString(), u.doctorId!.toString()]));
+  const entries = await AuditLog.find(
+    {
+      actorUserId: { $in: users.map((u) => u._id) },
+      action: { $in: ['CALL_NEXT', 'CALL_SPECIFIC', 'NOT_HERE'] },
+      at: { $gte: istDateTime(istDate(now), '00:00'), $lte: now },
+    },
+    { actorUserId: 1, action: 1 },
+  ).lean();
+  const out = new Map<string, { calls: number; notHere: number }>();
+  for (const e of entries) {
+    const d = doctorOfUser.get(e.actorUserId.toString());
+    if (!d) continue;
+    const c = out.get(d) ?? { calls: 0, notHere: 0 };
+    if (e.action === 'NOT_HERE') c.notHere += 1;
+    else c.calls += 1;
+    out.set(d, c);
+  }
+  return out;
+}
+
 /** §17.6 GET /roster/today, with doctor name, dept and room names. */
 export async function listTodayRoster(now: Date) {
   const rows = await Roster.find({ date: istDate(now) }).lean();
   const doctorIds = rows.map((r) => r.doctorId);
-  const [doctors, rooms, current] = await Promise.all([
+  const [doctors, rooms, current, counts] = await Promise.all([
     Doctor.find({ _id: { $in: doctorIds } }).lean(),
     Room.find({ code: { $in: rows.map((r) => r.roomCode) } }).lean(),
     // §17 addition (Prompt 5b): the doctor's current patient (§11.2e).
@@ -34,6 +69,7 @@ export async function listTodayRoster(now: Date) {
       { doctorId: { $in: doctorIds }, status: { $in: ['CALLED', 'IN_CONSULT'] } },
       { doctorId: 1, status: 1, lane: 1, token: 1, reviewToken: 1 },
     ).lean(),
+    auditCountsToday(doctorIds, now),
   ]);
   const doc = new Map(doctors.map((d) => [d._id.toString(), d]));
   const room = new Map(rooms.map((r) => [r.code, r]));
@@ -48,6 +84,12 @@ export async function listTodayRoster(now: Date) {
           ? ((cur.lane === 'REVIEW' ? (cur.reviewToken ?? cur.token) : cur.token) ?? null)
           : null,
         currentStatus: cur?.status ?? null,
+        // §17 additions (Prompt 6, §11.3): the active visit and "Seen today".
+        currentVisitId: cur?._id.toString() ?? null,
+        seenToday: seenTodayCount({
+          ...(counts.get(r.doctorId.toString()) ?? { calls: 0, notHere: 0 }),
+          calledNow: cur?.status === 'CALLED' ? 1 : 0,
+        }),
         id: r._id.toString(),
         date: r.date,
         doctorId: r.doctorId.toString(),

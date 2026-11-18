@@ -101,3 +101,4 @@ export const HINDI_SAMPLES = {
 } as const;
 
 export const STAFF_SECTION = { id: 'staff-parts', label: 'Staff Desk parts' } as const;
+export const DOCTOR_SECTION = { id: 'doctor-parts', label: 'Doctor View parts' } as const;

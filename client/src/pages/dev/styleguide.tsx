@@ -9,6 +9,7 @@ import {
   MousePointerClickIcon,
   PaletteIcon,
   PhoneIcon,
+  StethoscopeIcon,
   TableIcon,
   TagIcon,
   TvIcon,
@@ -56,8 +57,9 @@ import { toast, toastSurfaceClass, Toaster } from '@/components/ui/toast';
 import { BANDS, DOCTOR_STATUSES, LANES, TEST_ORDER_STATUSES, VISIT_STATUSES } from '@/lib/domain';
 import { formatClock, formatMinutes, formatRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { HINDI_SAMPLES, SAMPLE_ROWS, STAFF_SECTION } from './sample-data';
+import { DOCTOR_SECTION, HINDI_SAMPLES, SAMPLE_ROWS, STAFF_SECTION } from './sample-data';
 import { StaffPartsSection } from './styleguide-staff';
+import { DoctorPartsSection } from './styleguide-doctor';
 
 const SECTIONS = [
   { id: 'colours', label: 'Colours', icon: PaletteIcon },
@@ -70,6 +72,7 @@ const SECTIONS = [
   { id: 'overlays', label: 'Dialog and toast', icon: LayersIcon },
   { id: 'split', label: 'Split pane', icon: ColumnsIcon },
   { ...STAFF_SECTION, icon: UserPlusIcon },
+  { ...DOCTOR_SECTION, icon: StethoscopeIcon },
 ] as const;
 
 export default function Styleguide() {
@@ -109,6 +112,7 @@ export default function Styleguide() {
         <TablesSection />
         <OverlaysSection />
         <StaffPartsSection Section={Section} Sub={Sub} />
+        <DoctorPartsSection Section={Section} Sub={Sub} />
       </div>
       <div className="mt-10 -mx-6 border-t border-border">
         <SplitSection />

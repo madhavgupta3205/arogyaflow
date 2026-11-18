@@ -45,7 +45,8 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
       return [queue, qk.handoff, qk.search, qk.lookup, qk.roster, qk.visits];
     case 'visit:changed':
     case 'tests:changed':
-      return [qk.queues, qk.search, qk.lookup, qk.visits];
+      // qk.roster: the Doctor View finds its active visit through the roster row (Prompt 6).
+      return [qk.queues, qk.search, qk.lookup, qk.visits, qk.roster];
     case 'roster:changed':
       return [qk.roster, queue];
   }
@@ -54,4 +55,9 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
 /** §15 rooms the Staff Desk joins. */
 export function staffRooms(): string[] {
   return ['staff', ...DEPT_CODES.map((d) => `dept:${d}`)];
+}
+
+/** §15 rooms the Doctor View joins: its own dept and its own doctor room. */
+export function doctorRooms(deptCode: DeptCode | null, doctorId: string | null): string[] {
+  return [...(deptCode ? [`dept:${deptCode}`] : []), ...(doctorId ? [`doctor:${doctorId}`] : [])];
 }

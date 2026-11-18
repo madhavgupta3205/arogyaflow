@@ -439,5 +439,188 @@
       "GENERAL": "General",
       "REPORTS_REVIEW": "Reports review"
     }
+  },
+  "doctor": {
+    "title": "Doctor View",
+    "nav": {
+      "consult": "Consultation"
+    },
+    "top": {
+      "statusLabel": "My status",
+      "busyHint": "Busy with a patient",
+      "counters": {
+        "newWaiting": "New waiting",
+        "urgentWaiting": "Urgent waiting",
+        "reviewWaiting": "Review waiting",
+        "seenToday": "Seen today"
+      },
+      "notRostered": "You are not on today's roster. Ask the registration desk to add you.",
+      "statusFailed": "Couldn't change your status.",
+      "rosterError": "Couldn't load today's roster. Retrying…"
+    },
+    "queue": {
+      "label": "Queue",
+      "callNext": "Call next",
+      "calling": "Calling…",
+      "block": {
+        "activePatient": "Finish the current patient first.",
+        "onBreak": "You are on break. Set Available to call patients.",
+        "offDuty": "You are off duty. Set Available to call patients.",
+        "notRostered": "You are not on today's roster."
+      },
+      "newLane": "New lane",
+      "reviewLane": "Review lane",
+      "emptyNew": "No new patients waiting in {{dept}}",
+      "emptyReview": "No reviews waiting in {{dept}}",
+      "error": "Couldn't load the queue. Retrying…",
+      "yours": "Yours",
+      "reservedFor": "Reserved for {{name}} until {{time}}",
+      "reservedForOther": "Reserved for another doctor until {{time}}",
+      "rowMenu": "Actions for {{token}}",
+      "callSpecific": "Call this patient…",
+      "nobody": "No patients waiting.",
+      "callFailed": "Couldn't call the patient.",
+      "paused": "No doctor available in {{dept}}. Estimates are paused.",
+      "ageGender": "{{age}} y · {{gender}}"
+    },
+    "callSpecific": {
+      "title": "Call {{token}} out of turn",
+      "desc": "Calling a patient out of order is saved in the audit log with your reason.",
+      "reason": "Reason",
+      "helper": "At least 5 characters.",
+      "tooShort": "Write at least 5 characters.",
+      "submit": "Call patient",
+      "submitting": "Calling…"
+    },
+    "active": {
+      "label": "Active patient",
+      "empty": "No active patient — click Call next.",
+      "loading": "Loading the patient",
+      "error": "Couldn't load the patient. Retrying…"
+    },
+    "called": {
+      "heading": "Called",
+      "room": "Room",
+      "sinceCall": "Since call",
+      "start": "Start consult",
+      "starting": "Starting…",
+      "notHere": "Not here",
+      "notHereHelp": "Not here moves the patient to the Missed list. Staff can rejoin them within {{minutes}} min.",
+      "missed": "{{token}} moved to Missed",
+      "failed": "Couldn't update the patient."
+    },
+    "consult": {
+      "phone": "Phone {{phone}}",
+      "ageGender": "{{age}} y · {{gender}}",
+      "triage": {
+        "title": "Triage",
+        "finalBand": "Band",
+        "suggested": "Suggested {{band}}",
+        "changedByStaff": "Changed by staff",
+        "changeReason": "Reason: {{reason}}",
+        "asSuggested": "As suggested",
+        "reasons": "Reasons",
+        "noReasons": "No rule matched",
+        "confidence": "Confidence",
+        "summary": "Summary",
+        "noSummary": "No AI summary for this visit",
+        "aiFallback": "AI fallback used",
+        "symptoms": "Symptoms",
+        "patientWords": "Patient's words",
+        "duration": "Duration",
+        "severity": "Severity",
+        "redFlags": "Red flags (kept in OPD)"
+      },
+      "history": {
+        "title": "Previous visits",
+        "empty": "No previous visits",
+        "date": "Date",
+        "dept": "Department",
+        "doctor": "Doctor",
+        "outcome": "Outcome",
+        "advice": "Advice",
+        "chiefComplaint": "Chief complaint",
+        "notes": "Clinical notes",
+        "tests": "Tests",
+        "noNotes": "No notes recorded",
+        "open": "Still open: {{status}}"
+      },
+      "fields": {
+        "chiefComplaint": "Chief complaint",
+        "chiefHelper": "Prefilled from triage. Edit as needed.",
+        "notes": "Clinical notes",
+        "advice": "Advice / prescription"
+      },
+      "actions": {
+        "complete": "Complete",
+        "completing": "Completing…",
+        "orderTests": "Order tests",
+        "refer": "Refer",
+        "changeBand": "Change band"
+      },
+      "completed": "{{token}} completed",
+      "failed": "Couldn't save the consult."
+    },
+    "review": {
+      "firstConsult": "First consult",
+      "noFirstNotes": "No notes from the first consult",
+      "tests": "Tests",
+      "noTests": "No tests on this visit",
+      "orderedNote": "Note: {{note}}",
+      "resultNote": "Result note: {{note}}",
+      "cancelled": "Cancelled: {{reason}}",
+      "noFile": "No result file",
+      "open": "Open",
+      "opening": "Opening…",
+      "openFailed": "Couldn't open the file.",
+      "previewFailed": "Preview not available",
+      "fields": {
+        "notes": "Review notes",
+        "advice": "Advice / prescription"
+      },
+      "orderMore": "Order more tests"
+    },
+    "orderTests": {
+      "title": "Order tests for {{token}}",
+      "descMinutes": "The patient comes back for review with the results. The review is yours for {{minutes}} min after check-in.",
+      "testsLabel": "Tests",
+      "noteFor": "Note for {{test}}",
+      "notePlaceholder": "Note (optional)",
+      "notes": "Clinical notes",
+      "pickOne": "Pick at least one test.",
+      "submit": "Order tests",
+      "submitting": "Ordering…",
+      "ordered": "Tests ordered for {{token}}",
+      "failed": "Couldn't order the tests.",
+      "catalogueError": "Couldn't load the test list.",
+      "category": {
+        "LAB": "Lab",
+        "RADIOLOGY": "Radiology"
+      }
+    },
+    "refer": {
+      "title": "Refer {{token}}",
+      "desc": "A new visit starts in the target department, keeping the original arrival time.",
+      "dept": "Department",
+      "note": "Note for the next doctor",
+      "noteRequired": "Write a note for the next doctor.",
+      "band": "Band in the new department",
+      "submit": "Refer",
+      "submitting": "Referring…",
+      "referred": "{{token}} referred to {{dept}}",
+      "failed": "Couldn't refer the patient.",
+      "pickDept": "Pick a department."
+    },
+    "slots": {
+      "fusion": {
+        "title": "Image fusion viewer",
+        "detail": "Not built yet. MRI + PET fusion is added in Prompt 10."
+      },
+      "summary": {
+        "title": "Case history summary",
+        "detail": "Not built yet. The AI case summary is added in Prompt 12."
+      }
+    },
+    "unsaved": "Unsaved notes stay on this screen until you complete, order tests or refer."
   }
 }

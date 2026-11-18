@@ -1,6 +1,6 @@
 // TanStack Query hooks for the §17 routes used by Login and the Staff Desk.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Band, DeptCode, DoctorStatus } from '@/lib/domain';
+import type { Band, DeptCode, DoctorStatus, Lane } from '@/lib/domain';
 import { isUnauthorized, LIVE_LIST, LIVE_SEARCH, SESSION_RETRY_MS } from '@/lib/live-query';
 import { qk } from '@/lib/socket-invalidation';
 import type { TriageInputBody } from '@/lib/registration';
@@ -8,6 +8,7 @@ import { apiFetch } from './client';
 import type {
   CatalogueTest,
   Department,
+  Doctor,
   HandoffItem,
   LookupResponse,
   QueueView,
@@ -21,6 +22,7 @@ import type {
   User,
   Visit,
   VisitDetail,
+  VisitNotes,
 } from './types';
 
 const STATIC = { staleTime: 5 * 60_000 } as const;
@@ -62,6 +64,14 @@ export function useRooms() {
   return useQuery({
     queryKey: qk.rooms,
     queryFn: () => apiFetch<{ rooms: Room[] }>('/rooms').then((r) => r.rooms),
+    ...STATIC,
+  });
+}
+
+export function useDoctors() {
+  return useQuery({
+    queryKey: qk.doctors,
+    queryFn: () => apiFetch<{ doctors: Doctor[] }>('/doctors').then((r) => r.doctors),
     ...STATIC,
   });
 }
@@ -133,11 +143,13 @@ export function useVisitSearch(q: string | null) {
   });
 }
 
-export function useVisitDetail(id: string | null) {
+export function useVisitDetail(id: string | null, opts: { live?: boolean } = {}) {
   return useQuery({
     queryKey: qk.visit(id ?? ''),
     queryFn: () => apiFetch<VisitDetail>(`/visits/${id}`),
     enabled: id !== null,
+    // The Doctor View's active patient is a live view (§15 refetch + safety interval).
+    ...(opts.live ? LIVE : {}),
   });
 }
 
@@ -186,6 +198,7 @@ export function useEmergencyHandoff() {
 }
 
 export function useChangeBand() {
+  const qc = useQueryClient();
   const invalidate = useInvalidateLists();
   return useMutation({
     mutationFn: (v: { id: string; band: Band; reason: string }) =>
@@ -193,7 +206,11 @@ export function useChangeBand() {
         method: 'POST',
         body: { band: v.band, reason: v.reason },
       }),
-    onSuccess: invalidate,
+    onSuccess: () => {
+      invalidate();
+      // The Doctor View shows the band on the open visit (Prompt 6).
+      void qc.invalidateQueries({ queryKey: qk.visits });
+    },
   });
 }
 
@@ -231,4 +248,94 @@ export function useRosterPatch() {
       void qc.invalidateQueries({ queryKey: qk.queues });
     },
   });
+}
+
+// ---- Doctor View (§11.3, §17.4–17.5) ----
+
+/** Invalidate what a doctor action changes (sockets also do this). */
+function useInvalidateDoctor() {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: qk.queues });
+    void qc.invalidateQueries({ queryKey: qk.roster });
+    void qc.invalidateQueries({ queryKey: qk.visits });
+  };
+}
+
+export type CallNextResult = { visit: Visit; lane: Lane } | { empty: true; message?: string };
+
+export function useCallNext() {
+  const invalidate = useInvalidateDoctor();
+  return useMutation({
+    mutationFn: () => apiFetch<CallNextResult>('/queues/next', { method: 'POST' }),
+    onSettled: invalidate,
+  });
+}
+
+export function useCallSpecific() {
+  const invalidate = useInvalidateDoctor();
+  return useMutation({
+    mutationFn: (v: { id: string; reason: string }) =>
+      apiFetch<{ visit: Visit }>(`/visits/${v.id}/call`, {
+        method: 'POST',
+        body: { reason: v.reason },
+      }),
+    onSettled: invalidate,
+  });
+}
+
+/** POST /visits/:id/{start|not-here} — body-less doctor transitions (T4, T5, T14). */
+export function useVisitAction(action: 'start' | 'not-here') {
+  const invalidate = useInvalidateDoctor();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ visit: Visit }>(`/visits/${id}/${action}`, { method: 'POST' }),
+    onSettled: invalidate,
+  });
+}
+
+export function useCompleteVisit() {
+  const invalidate = useInvalidateDoctor();
+  return useMutation({
+    mutationFn: (v: { id: string } & VisitNotes) =>
+      apiFetch<{ visit: Visit }>(`/visits/${v.id}/complete`, {
+        method: 'POST',
+        body: notesBody(v),
+      }),
+    onSettled: invalidate,
+  });
+}
+
+export function useOrderTests() {
+  const invalidate = useInvalidateDoctor();
+  return useMutation({
+    mutationFn: (v: { id: string; tests: { testKey: string; note?: string }[]; notes?: string }) =>
+      apiFetch<{ visit: Visit }>(`/visits/${v.id}/order-tests`, {
+        method: 'POST',
+        body: { tests: v.tests, ...(v.notes ? { notes: v.notes } : {}) },
+      }),
+    onSettled: invalidate,
+  });
+}
+
+export function useRefer() {
+  const invalidate = useInvalidateDoctor();
+  return useMutation({
+    mutationFn: (v: { id: string; targetDept: DeptCode; note: string; band: Band }) =>
+      apiFetch<{ visit: Visit }>(`/visits/${v.id}/refer`, {
+        method: 'POST',
+        body: { targetDept: v.targetDept, note: v.note, band: v.band },
+      }),
+    onSettled: invalidate,
+  });
+}
+
+/** Only the non-blank note fields (the server trims and drops empties too). */
+function notesBody(v: VisitNotes): VisitNotes {
+  const out: VisitNotes = {};
+  for (const k of ['chiefComplaint', 'notes', 'advice'] as const) {
+    const text = v[k]?.trim();
+    if (text) out[k] = text;
+  }
+  return out;
 }
