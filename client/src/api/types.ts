@@ -387,3 +387,38 @@ export interface VisitCalledPayload {
   dept: DeptCode;
   lane: Lane;
 }
+
+// §17.7 Diagnostics (Prompt 8).
+export type TestCategory = CatalogueTest['category'];
+
+/** GET /tests/worklist row (§9.4 columns), already in §9.4 order. */
+export interface WorklistItem {
+  orderId: string;
+  visitId: string;
+  token: string;
+  band: Band;
+  patient: { name: string; age: number; gender: Gender } | null;
+  testKey: string;
+  testName: string;
+  category: TestCategory;
+  locationCode: string;
+  note: string | null;
+  orderedBy: string | null;
+  orderedAt: string;
+  waitingMinutes: number;
+}
+
+/** §17 addition (Prompt 8) GET /tests/completed-today row, newest first. */
+export interface CompletedTodayItem {
+  orderId: string;
+  visitId: string;
+  token: string;
+  patient: { name: string; age: number } | null;
+  testKey: string;
+  testName: string;
+  category: TestCategory;
+  completedAt: string;
+  completedBy: string | null;
+  fileCount: number;
+  resultNote: string | null;
+}

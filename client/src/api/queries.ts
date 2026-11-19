@@ -8,6 +8,10 @@ import type { TriageInputBody } from '@/lib/registration';
 import { ApiError, apiFetch } from './client';
 import type {
   CatalogueTest,
+  CompletedTodayItem,
+  TestCategory,
+  TestOrder,
+  WorklistItem,
   Department,
   Doctor,
   HandoffItem,
@@ -403,5 +407,61 @@ export function usePublicRules() {
     ...PUBLIC_LIVE,
     refetchInterval: (query: { state: { status: string } }) =>
       query.state.status === 'error' ? 5000 : false,
+  });
+}
+
+// §17.7 Diagnostics Desk (Prompt 8). The whole worklist is fetched once; tabs, the
+// test-type filter and the token search are derived on the client (lib/diagnostics.ts).
+export function useWorklist() {
+  return useQuery({
+    queryKey: qk.worklist,
+    queryFn: () => apiFetch<{ items: WorklistItem[] }>('/tests/worklist').then((r) => r.items),
+    ...LIVE,
+  });
+}
+
+/** §17 addition (Prompt 8): today's completed orders for one category. */
+export function useCompletedToday(category: TestCategory) {
+  return useQuery({
+    queryKey: qk.completedToday(category),
+    queryFn: () =>
+      apiFetch<{ items: CompletedTodayItem[] }>(`/tests/completed-today?category=${category}`).then(
+        (r) => r.items,
+      ),
+    ...LIVE,
+  });
+}
+
+function useInvalidateDiagnostics() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: qk.diagnostics });
+}
+
+export function useCompleteOrder() {
+  const invalidate = useInvalidateDiagnostics();
+  return useMutation({
+    mutationFn: (v: { orderId: string; files: File[]; resultNote?: string }) => {
+      const form = new FormData();
+      for (const f of v.files) form.append('files', f, f.name);
+      const note = v.resultNote?.trim();
+      if (note) form.append('resultNote', note);
+      return apiFetch<{ order: TestOrder }>(`/tests/${v.orderId}/complete`, {
+        method: 'POST',
+        body: form,
+      });
+    },
+    onSettled: invalidate,
+  });
+}
+
+export function useCancelOrder() {
+  const invalidate = useInvalidateDiagnostics();
+  return useMutation({
+    mutationFn: (v: { orderId: string; reason: string }) =>
+      apiFetch<{ order: TestOrder }>(`/tests/${v.orderId}/cancel`, {
+        method: 'POST',
+        body: { reason: v.reason.trim() },
+      }),
+    onSettled: invalidate,
   });
 }

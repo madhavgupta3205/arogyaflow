@@ -84,6 +84,15 @@
   - **Tests:** 521 server, 269 client, 25 e2e. New e2e: the repeat alert (checked to fail without the fix), "Reconnecting…" in the overlay, break line placement, and shots of the overlay offline and an earlier-day timeline.
   - **Seed check:** today has 0 WAITING in every dept (the seed only has past visits). All 6 rostered doctors are AVAILABLE, so the seed is unchanged.
 
+- **Prompt 8 — Diagnostics Desk (2026-11-19):** `/diagnostics` (§11.4) replaces the placeholder. Code: `client/src/pages/diagnostics/`, pure logic in `lib/diagnostics.ts`.
+  - Lab / Radiology tabs with counts, test-type filter, token search (ignores case and the dash). The §9.4 worklist uses the server order; the columns are token + band chip, patient, age, test, ordering doctor, ordered (with the date if it was an earlier day) and waiting ("42 min", "3 h 12 min", "3 d 9 h").
+  - Order drawer (`components/ui/sheet.tsx`): patient, test, location, doctor, the doctor's note; `FileDropZone` (drag-and-drop or Choose files). Files are checked on their first bytes, size and count with the server's rules, and each rejected file gets its own E23 message. Also an optional result note, **Mark completed**, and **Cancel test** with a required reason. Server errors show in the drawer. Focus goes back to the token that opened it.
+  - "Recently completed today" (new endpoint, below) and a labelled empty "Fusion status" slot under the worklist. Live through the `diagnostics` room (`tests:changed` → `qk.diagnostics`), "Reconnecting…" when offline.
+  - `apiFetch` sends `FormData` as multipart. Styleguide → Diagnostics parts (Sheet, FileDropZone). The unused `RolePlaceholder` was removed.
+  - **Tests:** 524 server (3 new), 297 client (25 new), 27 e2e (2 new):
+    - `e2e/diagnostics.spec.ts`: Doctor View orders for routine, urgent and priority patients; live rows in §9.4 order; filter and search; E23 (.docx, 10 MB + 1 byte, a PDF for an X-ray); a PDF by a real drop; E16; "All reports ready"; check-in; the review shows both files; the file route needs auth; E17 cancel → reports ready.
+    - `e2e/diagnostics-shots.spec.ts`: empty, error and loading states (forced with `page.route`), plus keyboard focus and Esc.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -172,6 +181,8 @@
   - `visit:called` payload: **`roomCode`**.
   - **New `GET /public/rules`** → `{ rules: [{ key, mechanism, en: {title, body}, hi: {title, body} }] }` from Settings; new permission **`viewRules: { PUBLIC: 'all' }`**.
   - §15: the Patient page also joins **`dept:{code}`** (public room), so "ahead" is live.
+- **§17 additions (Prompt 8, approved 2026-11-19).** TECHNICIAN only (`diagnostics` permission):
+  - **New `GET /tests/completed-today?category=LAB|RADIOLOGY`** → `{ items: [{ orderId, visitId, token, patient{name,age}, testKey, testName, category, completedAt, completedBy, fileCount, resultNote }] }`. COMPLETED since 00:00 IST, newest first, at most 50. Cancelled orders are not listed (approved). Tested in `routes/diagnostics.test.ts`.
 - Prompt 5b answers:
   - Slip lane label: URGENT → "Urgent care", PRIORITY/ROUTINE → "General", review → "Reports review" (§13 F1/F2). Band, symptoms and patient details are never printed. Hospital name "AROGYA District Hospital" (§3).
   - Follow-up is auto-ticked (completed visit in that dept within `followUpLookbackDays`, and the name empty or matching the looked-up patient) until staff toggle it.
@@ -201,6 +212,13 @@
   - Hindi test names live in `hi.json` (`patient.test.*`); English uses the server's catalogue name.
   - The timeline shows the 8 §11.5 steps. A finished visit marks the steps it never needed as "Not needed". A REVIEW-lane visit has no first-consult times (T12 clears them, §16).
   - The CALLED alert fires on a change into CALLED, including the first load while CALLED.
+
+- Prompt 8 answers:
+  - Recently completed shows COMPLETED orders only. Worklist rows show a small band chip next to the token (approved), so the §9.4 order can be explained.
+  - The whole worklist is fetched once. Tabs, filter and search work on the client, so the tab counts are always right.
+  - Layout: the worklist uses the full content width, with Recently completed and the fusion slot in a row below it. This is not a split pane: at 1366 px a 64/36 split cut off Ordered and Waiting (found in the screenshot review).
+  - Upload messages are replaced on every new pick or drop (only the latest batch's problems show). The cancel reason only has to be non-blank, like the server (max 500).
+  - Diagnostics strings are English only (`diagnostics.*` via `useStaffT`), like the other staff screens.
 
 - **Approved after the Prompt 5 review (2026-11-18):**
   - Queues: New and Review lanes stack below 1536 px, side by side from 1536 px (approved deviation from §11.2b "two columns").
@@ -237,9 +255,12 @@
 - Local mongod (Homebrew service) runs with a 256 open-file soft limit. It crashed once ("Too many open files") during repeated e2e reseeds and brew restarted it. Raising the limit is a machine setting (launchd `maxfiles`), not changed.
 - iOS Safari has no Vibration API: the alert beeps only. Phone browsers may still throttle a page in the background, so the patient has to keep the page open (the help text says so).
 - LAN demo: the first time `npm run dev` listens on the Wi-Fi, macOS may ask to allow incoming connections for node. Allow it, or phones can't reach :5173. Hospital or college Wi-Fi with client isolation will block phone → Mac traffic (use a phone hotspot).
+- Diagnostics: no "Fusion started" toast or Fusion ready/failed chip yet (§11.4, E21, E22). Only the labelled slot exists until Prompt 10. Uploads have no progress bar (≤ 10 MB on the LAN is quick).
+- Seeded Kamla Devi's Blood Sugar order (16 Nov) is on the worklist as "3 d 9 h", because her visit is still TESTS_PENDING.
+- A success toast after Mark completed briefly covers the right end of the filter row (top-right toasts, 5 s).
 
 ## Next step
-- Diagnostics Desk (§11.4). Public page shots: `npm run e2e -w client -- e2e/public-shots.spec.ts` (saves `.shots/patient-*`, `tv-*`, `rules-*` and `rules-poster-a4.pdf`). Phone demo: `npm run dev`, then open the printed Wi-Fi URL on the phone.
+- Prompt 9 — Ollama LLM triage + benchmark. Diagnostics shots: `npm run e2e -w client -- e2e/diagnostics.spec.ts e2e/diagnostics-shots.spec.ts` (saves `.shots/diagnostics-*`).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.

@@ -9,6 +9,8 @@ import {
   MAX_FILE_BYTES,
   cancelTestOrder,
   completeTestOrder,
+  completedTodayQuerySchema,
+  loadCompletedToday,
   loadWorklist,
   resolveResultFile,
   worklistQuerySchema,
@@ -45,6 +47,12 @@ const receiveFiles: RequestHandler = (req, res, next) => {
 testsRouter.get('/tests/worklist', ...requirePermission('diagnostics'), async (req, res) => {
   const q = worklistQuerySchema.parse(req.query);
   res.json({ items: await loadWorklist(q, now()) });
+});
+
+// §17 addition (Prompt 8): the §11.4 "Recently completed (today)" list.
+testsRouter.get('/tests/completed-today', ...requirePermission('diagnostics'), async (req, res) => {
+  const q = completedTodayQuerySchema.parse(req.query);
+  res.json({ items: await loadCompletedToday(q, now()) });
 });
 
 testsRouter.post(

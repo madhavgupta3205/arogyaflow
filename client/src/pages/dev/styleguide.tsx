@@ -10,6 +10,7 @@ import {
   PaletteIcon,
   PhoneIcon,
   StethoscopeIcon,
+  FlaskConicalIcon,
   TableIcon,
   TagIcon,
   TvIcon,
@@ -57,9 +58,16 @@ import { toast, toastSurfaceClass, Toaster } from '@/components/ui/toast';
 import { BANDS, DOCTOR_STATUSES, LANES, TEST_ORDER_STATUSES, VISIT_STATUSES } from '@/lib/domain';
 import { formatClock, formatMinutes, formatRange } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { DOCTOR_SECTION, HINDI_SAMPLES, SAMPLE_ROWS, STAFF_SECTION } from './sample-data';
+import {
+  DIAGNOSTICS_SECTION,
+  DOCTOR_SECTION,
+  HINDI_SAMPLES,
+  SAMPLE_ROWS,
+  STAFF_SECTION,
+} from './sample-data';
 import { StaffPartsSection } from './styleguide-staff';
 import { DoctorPartsSection } from './styleguide-doctor';
+import { DiagnosticsPartsSection } from './styleguide-diagnostics';
 
 const SECTIONS = [
   { id: 'colours', label: 'Colours', icon: PaletteIcon },
@@ -73,6 +81,7 @@ const SECTIONS = [
   { id: 'split', label: 'Split pane', icon: ColumnsIcon },
   { ...STAFF_SECTION, icon: UserPlusIcon },
   { ...DOCTOR_SECTION, icon: StethoscopeIcon },
+  { ...DIAGNOSTICS_SECTION, icon: FlaskConicalIcon },
 ] as const;
 
 export default function Styleguide() {
@@ -113,6 +122,7 @@ export default function Styleguide() {
         <OverlaysSection />
         <StaffPartsSection Section={Section} Sub={Sub} />
         <DoctorPartsSection Section={Section} Sub={Sub} />
+        <DiagnosticsPartsSection Section={Section} Sub={Sub} />
       </div>
       <div className="mt-10 -mx-6 border-t border-border">
         <SplitSection />

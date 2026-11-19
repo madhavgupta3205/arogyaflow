@@ -22,6 +22,10 @@ export const qk = {
   publicVisit: (publicId: string) => ['public', 'visit', publicId] as const,
   tv: (depts: readonly string[]) => ['public', 'tv', depts.join(',')] as const,
   rules: ['public', 'rules'] as const,
+  // Diagnostics Desk (Prompt 8): the worklist and today's completed list.
+  diagnostics: ['diagnostics'] as const,
+  worklist: ['diagnostics', 'worklist'] as const,
+  completedToday: (category: string) => ['diagnostics', 'completed', category] as const,
 };
 
 export const STAFF_EVENTS = [
@@ -51,7 +55,15 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
     case 'visit:changed':
     case 'tests:changed':
       // qk.roster: the Doctor View finds its active visit through the roster row (Prompt 6).
-      return [qk.queues, qk.search, qk.lookup, qk.visits, qk.roster, qk.public];
+      return [
+        qk.queues,
+        qk.search,
+        qk.lookup,
+        qk.visits,
+        qk.roster,
+        qk.public,
+        ...(event === 'tests:changed' ? [qk.diagnostics] : []),
+      ];
     case 'roster:changed':
       return [qk.roster, queue, qk.public];
   }
@@ -75,4 +87,9 @@ export function patientRooms(publicId: string, deptCode: DeptCode | null): strin
 /** §15 rooms of the TV board: the depts it shows. */
 export function tvRooms(depts: readonly DeptCode[]): string[] {
   return depts.map((d) => `dept:${d}`);
+}
+
+/** §15 room of the Diagnostics Desk. */
+export function diagnosticsRooms(): string[] {
+  return ['diagnostics'];
 }

@@ -188,9 +188,7 @@
     "passwordRequired": "Enter your password."
   },
   "placeholder": {
-    "later": "Built in a later step.",
-    "doctorTitle": "Doctor View",
-    "diagnosticsTitle": "Diagnostics Desk"
+    "later": "Built in a later step."
   },
   "staff": {
     "nav": {
@@ -759,5 +757,122 @@
     "error": "Couldn't load the rules. Retrying…",
     "posterFooter": "See your own place in the queue: scan the QR code on your slip.",
     "posterMore": "Each rule in full, on your phone: {{url}}"
+  },
+  "diagnostics": {
+    "title": "Diagnostics Desk",
+    "nav": {
+      "worklist": "Worklist"
+    },
+    "tabs": {
+      "label": "Test category",
+      "LAB": "Lab",
+      "RADIOLOGY": "Radiology"
+    },
+    "category": {
+      "LAB": "lab",
+      "RADIOLOGY": "radiology"
+    },
+    "filter": {
+      "label": "Test type",
+      "all": {
+        "LAB": "All lab tests",
+        "RADIOLOGY": "All radiology tests"
+      }
+    },
+    "search": {
+      "label": "Search token",
+      "placeholder": "e.g. O-012",
+      "clear": "Clear search"
+    },
+    "worklist": {
+      "label": "Worklist",
+      "caption": "Open orders, urgent first, then oldest order first",
+      "cols": {
+        "token": "Token",
+        "patient": "Patient",
+        "age": "Age",
+        "test": "Test",
+        "doctor": "Ordering doctor",
+        "ordered": "Ordered",
+        "waiting": "Waiting"
+      },
+      "open": "Open {{test}} for {{token}}",
+      "emptyCategory": "No {{category}} tests waiting",
+      "emptyTest": "No {{test}} tests waiting",
+      "emptySearch": "No {{category}} tests match token “{{query}}”",
+      "emptyDetail": "New orders appear here as soon as a doctor orders them.",
+      "emptySearchDetail": "Check the token on the patient's slip, or try the other tab.",
+      "error": "Couldn't load the worklist. Retrying…",
+      "unknownPatient": "Patient record missing"
+    },
+    "recent": {
+      "label": "Recently completed today",
+      "cols": {
+        "token": "Token",
+        "patient": "Patient",
+        "test": "Test",
+        "completed": "Completed",
+        "files": "Files"
+      },
+      "empty": "No {{category}} tests completed today",
+      "emptyDetail": "Tests you mark completed today are listed here.",
+      "error": "Couldn't load today's completed tests. Retrying…"
+    },
+    "fusion": {
+      "title": "Fusion status",
+      "detail": "When a visit's MRI and PET are both completed, the fusion status appears here."
+    },
+    "drawer": {
+      "title": "{{test}} · {{token}}",
+      "description": "Upload the result, or cancel the test with a reason.",
+      "patient": "Patient",
+      "test": "Test",
+      "location": "Location",
+      "orderedBy": "Ordering doctor",
+      "ordered": "Ordered",
+      "orderedValue": "{{time}} · waiting {{waiting}}",
+      "note": "Doctor's note",
+      "noNote": "No note",
+      "resultNote": "Result note",
+      "resultNoteHelper": "Optional. The doctor sees it with the files.",
+      "complete": "Mark completed",
+      "completing": "Saving…",
+      "completed": "{{test}} for {{token}} marked completed",
+      "cancelOpen": "Cancel test",
+      "cancelTitle": "Cancel this test",
+      "cancelReason": "Reason",
+      "cancelHelper": "Required. For example: patient did not come.",
+      "cancelConfirm": "Cancel test",
+      "cancelBack": "Keep test",
+      "cancelling": "Cancelling…",
+      "cancelled": "{{test}} for {{token}} cancelled",
+      "staleOrder": "This test is no longer open. The worklist has been refreshed."
+    },
+    "upload": {
+      "label": "Result files",
+      "drop": "Drop files here",
+      "or": "or",
+      "choose": "Choose files",
+      "rules": {
+        "LAB": "PDF, JPG or PNG · up to 10 MB each · 1–5 files",
+        "RADIOLOGY": "JPG or PNG · up to 10 MB each · 1–5 files"
+      },
+      "types": {
+        "LAB": "PDF, JPG or PNG",
+        "RADIOLOGY": "JPG or PNG"
+      },
+      "picked": "Files to upload",
+      "remove": "Remove {{name}}",
+      "none": "No files chosen yet",
+      "tooLarge": "{{name}} is larger than 10 MB. Choose a smaller file.",
+      "wrongType": "{{name}}: only {{types}} files are accepted for {{category}} tests.",
+      "tooMany": "{{name}} was not added: at most 5 files per test.",
+      "reading": "Checking files…"
+    },
+    "wait": {
+      "minutes": "{{m}} min",
+      "hours": "{{h}} h {{m}} min",
+      "days": "{{d}} d {{h}} h"
+    }
   }
 }

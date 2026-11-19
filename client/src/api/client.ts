@@ -35,15 +35,19 @@ export async function apiFetch<T>(
   } = {},
 ): Promise<T> {
   const token = init.auth === false ? null : getToken();
+  const isForm = typeof FormData !== 'undefined' && init.body instanceof FormData;
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
       method: init.method ?? 'GET',
       headers: {
-        ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(init.body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
-      ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+      // FormData (multipart uploads, §17.7) goes as-is; the browser sets the boundary.
+      ...(init.body !== undefined
+        ? { body: isForm ? (init.body as FormData) : JSON.stringify(init.body) }
+        : {}),
       ...(init.signal ? { signal: init.signal } : {}),
     });
   } catch (err) {

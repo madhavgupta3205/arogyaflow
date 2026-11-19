@@ -4,8 +4,8 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider } from '@/auth/auth-provider';
 import { HomeRedirect, RequireRole } from '@/auth/require-role';
 import LoginPage from '@/pages/login/login-page';
-import { RolePlaceholder } from '@/pages/placeholder-page';
 import DoctorPage from '@/pages/doctor/doctor-page';
+import DiagnosticsPage from '@/pages/diagnostics/diagnostics-page';
 import StaffLayout from '@/pages/staff/staff-layout';
 import RegisterPage from '@/pages/staff/register/register-page';
 import QueuesPage from '@/pages/staff/queues/queues-page';
@@ -64,10 +64,7 @@ export function App() {
                 <Route path="/doctor" element={<DoctorPage />} />
               </Route>
               <Route element={<RequireRole role="TECHNICIAN" />}>
-                <Route
-                  path="/diagnostics"
-                  element={<RolePlaceholder titleKey="diagnosticsTitle" />}
-                />
+                <Route path="/diagnostics" element={<DiagnosticsPage />} />
               </Route>
               <Route path="*" element={<HomeRedirect />} />
             </Routes>
