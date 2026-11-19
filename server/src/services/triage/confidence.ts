@@ -1,5 +1,9 @@
 // PRD §8.8 confidence. Prompt 3 additions: free text + a chip/keyword hit while the LLM is
 // SKIPPED or FAILED → MEDIUM; an OTHER-only chip counts as "no recognised symptom".
+// Prompt 9 (approved): with the LLM OK, "found symptoms not covered by chips/keywords"
+// compares the LLM's symptoms with chips ∪ keyword symptoms; "or vice versa" compares
+// only the keyword symptoms found in the free text, because the LLM reads only the free
+// text (a ticked chip the patient didn't mention isn't a disagreement). HIGH = they agree.
 import type { ChipKey, Confidence, LlmStatus } from './types.js';
 
 export interface ConfidenceInput {
@@ -24,7 +28,7 @@ export function computeConfidence(i: ConfidenceInput): Confidence {
     llm.delete('OTHER');
     if (!keywordHit && llm.size === 0) return 'LOW';
     const llmExtra = [...llm].some((s) => !covered.has(s));
-    const keywordExtra = [...covered].some((s) => !llm.has(s));
+    const keywordExtra = i.keywordSymptoms.some((s) => s !== 'OTHER' && !llm.has(s));
     return llmExtra || keywordExtra ? 'MEDIUM' : 'HIGH';
   }
 

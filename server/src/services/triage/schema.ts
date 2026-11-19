@@ -17,6 +17,13 @@ export const triageInputSchema = z
 
 export type TriageInputBody = z.infer<typeof triageInputSchema>;
 
+/** §8.7: `summary_en` is at most 20 words; a longer one is cut (the result stays OK). */
+export const SUMMARY_MAX_WORDS = 20;
+export function capWords(text: string, max: number = SUMMARY_MAX_WORDS): string {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  return words.length <= max ? words.join(' ') : words.slice(0, max).join(' ');
+}
+
 /**
  * §8.7 LLM output shape. Unknown keys are dropped (zod strips them); a severity or
  * language outside its enum is discarded (null). Unknown symptom / red-flag keys are
@@ -31,5 +38,5 @@ export const llmExtractionSchema = z.object({
   severity: z.enum(LLM_SEVERITIES).nullable().catch(null),
   red_flags: z.array(z.string()),
   language: z.enum(LLM_LANGUAGES).nullable().catch(null),
-  summary_en: z.string(),
+  summary_en: z.string().transform((v) => capWords(v)),
 });

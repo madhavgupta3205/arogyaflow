@@ -511,3 +511,20 @@ export function keywordCheck(freeText: string | undefined): KeywordCheck {
     keywordRedFlags: hits(DIRECT_RES, text),
   };
 }
+
+/**
+ * §8.10 (keywords + rules < 50 ms): V8 compiles these regexes on first use, which takes
+ * ~0.2 s for Latin text and ~0.5 s for the first Devanagari text (Prompt 9 benchmark).
+ * The server calls this once at start so the first registration isn't the slow one.
+ */
+export function warmUpKeywords(): number {
+  const t0 = performance.now();
+  for (const text of [
+    'fever and cough since 2 days',
+    'do din se bukhar aur khansi',
+    'दो दिन से बुखार और खांसी',
+  ]) {
+    keywordCheck(text);
+  }
+  return Math.round(performance.now() - t0);
+}

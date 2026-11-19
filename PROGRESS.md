@@ -99,13 +99,22 @@
   3. Supertest: DOCTOR and STAFF get 403 on `POST /tests/:id/complete` and `/cancel`, and the order stays ORDERED.
   - **Tests:** 527 server (3 new), 297 client, 27 e2e (2 extended). Server: the token survives T12 and a T15 order gets the review token (failed before the fix); the seed backfill. E2E: Esc, an overlay click and the X do nothing mid-upload, then the toast (error and success, failed before the fix); after T12 the completed X-ray keeps its first token. New shot `diagnostics-drawer-busy`.
 
+- **Prompt 9 — Ollama LLM triage, signed preview, benchmark (2026-11-19):**
+  - **LLM step** (`services/triage/llm.ts`): `POST {OLLAMA_URL}/api/chat` with temperature 0, the §8.7 JSON schema as `format`, `keep_alive: 30m`, the system prompt (role, every symptom/signal/red-flag key) and 6 few-shot examples (2 en, 2 Hinglish, 2 hi). Model from Settings `llmModel` on every call. `runTriage` aborts the request at `llmTimeoutMs`; HTTP error, Ollama down, non-JSON or schema failure → FAILED, never blocking. `summary_en` is cut to 20 words. LLM signal keys (e.g. SWEATING) feed the §8.5 rules. Warm-up on start: one real request (loads the model and caches the prompt). Env `LLM_MODE=ollama|off`, `OLLAMA_URL`; `/api/health` reports `llm`.
+  - **Signed preview** (`previewToken.ts`, closes the Prompt 4 known issue): `POST /triage/preview` adds `previewToken` (HMAC-SHA256 over the canonical input + the exact result, key derived from `JWT_SECRET`, 15 min) and `previewExpiresAt`. With `llmStatus: OK`, `/visits` and `/visits/emergency` need the token and the server stores its signed result: 400 `TRIAGE_TOKEN_REQUIRED`, `TRIAGE_EXPIRED`, or `TRIAGE_MISMATCH` (bad or other token, changed input or result). SKIPPED/FAILED keep the exact rules-only match. Stored reasons now include rules matched through LLM symptoms.
+  - **Staff Desk §8.8:** MEDIUM shows the amber "Check symptoms" hint with the symptoms found; LOW shows "Nurse please check" and preselects no band (Confirm says "Choose a band." and focuses the selector, AC5). The token is sent beside the result; a 400 that means "run triage again" marks the result stale with its own message. `BandSelector` accepts `null`.
+  - **Keywords warm-up** (§8.10): the first keyword check after a start took ~0.2 s (Latin) / ~0.5 s (Devanagari) while V8 compiled the regexes. `warmUpKeywords()` now runs at server start.
+  - **Benchmark** (`npm run bench:triage`, `eval/triage_eval/`): 30 sentences (10 scenarios × en/Hinglish/hi, 12 with red flags), qwen2.5:3b, llama3.2:3b and phi3:mini, each with a `plain` and a `vocab` prompt. **Chosen: `llama3.2:3b` + `vocab`** (Settings default, the live local Settings doc, `SERVER_PROMPT`): 56.7% symptom exact (tied best), 100% LLM red-flag recall, median 2.43 s, p95 3.31 s. Pipeline (keywords ∪ LLM): 76.7% symptom exact and 100% red-flag recall, vs 73.3% / 66.7% for keywords alone. qwen2.5:7b not pulled (8 GB Mac). Results and findings: `eval/triage_eval/results/REPORT.md` + CSVs.
+  - **Prompt 8 fix:** a failed Mark completed / Cancel test shows its error only inside the open drawer; the toast is only for a drawer that has already closed (`lib/open-order-drawers.ts`).
+  - **Tests:** 600 server (73 new: `llm.test.ts` with a fake fetch, `previewToken.test.ts`, `routes/triagePreview.test.ts` with a fake extractor, pipeline/confidence/warm-up cases), 306 client (9 new). Server tests run with `LLM_MODE=off` and never call Ollama. E2E: Playwright starts the server with `LLM_MODE=off`, and `global-setup` refuses a reused server with the LLM on. New `e2e/triage-confidence.spec.ts` (LOW/MEDIUM on the real server; OK, FAILED and an expired token mocked with `page.route`); `diagnostics-shots` now expects no toast while the drawer is open.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
 - Vitest only in server for now (PRD §23.1 also lists client; add when there's client logic).
 - **Fusion model confirmed (2026-11-16): SwinFusion** with its pretrained PET-MRI weights (resolves PRD §10.2 "TBD after spike"). Python 3.11 venv at `fusion-service/.venv`. Only the network file is vendored; weights (55 MB) are gitignored and fetched with `fusion-service/download_weights.sh`.
 - Fusion data = AANLIB pairs via github.com/xianming-gu/Havard-Medical-Image-Fusion-Datasets (the Harvard site has no bulk download).
-- `llmModel` default `qwen2.5:3b` until the Prompt 9 benchmark. JWT 8 h (§11.1, `JWT_EXPIRES_IN`).
+- `llmModel` = `llama3.2:3b` from the Prompt 9 benchmark (was the `qwen2.5:3b` placeholder). JWT 8 h (§11.1, `JWT_EXPIRES_IN`).
 - Permission scopes `ownStatus` / `ownDept` / `ownLink` are passed on as `req.permissionScope`; the handlers that own the data (roster, stats, public routes) must enforce them.
 - Seeded triage stores §8.2 labels as-is (`1–3 days`, `Moderate`).
 - Story patients: Kamla Devi (M; expired review + pending SUGAR), Harjit Singh (O; X-rays), Gurpreet Singh 45 (M→N referral, CT; MRI+PET are ordered live per §6.4). Past REVIEW visits keep `arrivalAt` = review check-in (§16).
@@ -234,13 +243,25 @@
   - Duplicate warning shows only when the name matches the looked-up patient; the server 409 is the backstop.
   - A failed session check that isn't a 401 keeps the token and retries; only a 401 (or Sign out) ends the session.
 
+- Prompt 9 answers (approved 2026-11-19):
+  - §8.8 with the LLM OK: "LLM found symptoms not covered" compares against chips ∪ keyword symptoms; "or vice versa" compares only the keyword symptoms from the free text (the LLM reads only the text), so a ticked chip the patient didn't mention keeps HIGH.
+  - The LLM may return the 6 §8.5 signal keys in `symptoms`; they are merged into the signals (can complete CARDIAC etc.), never stored as symptoms.
+  - Preview token TTL 15 min, a named constant (security, not a §18 tunable). Key = HMAC(`JWT_SECRET`, "arogya-triage-preview-v1").
+  - E2E runs with `LLM_MODE=off`; `/api/health` reports `llm`.
+  - "Symptom accuracy" = exact set match over §8.3 chip keys (OTHER and signals not scored), with micro F1 alongside.
+  - qwen2.5:7b not pulled; the benchmark covers qwen2.5:3b, llama3.2:3b and phi3:mini. The choice had to meet median ≤ 3 s and p95 ≤ 6 s on this Mac.
+  - Prompt variant `vocab` (up to 4 romanised phrases per key from `keywords.ts`) chosen with the model; `plain` kept for the benchmark (`PromptOptions`).
+- **§17 additions (Prompt 9, approved 2026-11-19).** STAFF only:
+  - `POST /triage/preview` response: **`previewToken`**, **`previewExpiresAt`** (ISO).
+  - `POST /visits` and `POST /visits/emergency` body: **`previewToken`** (required when `triageResult.llmStatus` is OK). New 400 codes `TRIAGE_TOKEN_REQUIRED`, `TRIAGE_EXPIRED`.
+  - `GET /api/health`: **`llm: 'ollama' | 'off'`**.
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
 - SwinFusion output background is dark grey rather than pure black (cosmetic).
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
-- The §8.7 output is now zod-validated; Prompt 9 still has to send the same schema as Ollama's `format`.
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
 - Not in this phase: §24 symptom templates (Prompt 13), fusion demo uploads and the §9.5 MRI+PET fusion trigger (Prompt 10), `/stats/today` payload and `/demo/*` (Prompt 13), wayfinding / "Show me the way" (§11.5, §28).
@@ -250,7 +271,6 @@
 - The server now needs local Mongo running (`brew services start mongodb-community`).
 - AppShell targets ≥ 1366 px. Below 768 px the nav collapses to icons (no overflow), but staff screens aren't designed for phones.
 - Table headers use weight 500, but Devanagari 500 isn't loaded (staff screens are English only).
-- With `llmStatus: OK` the server can't re-derive confidence (the LLM isn't re-run), so it accepts the client's value; and stored reasons cover only what the rules alone found. Prompt 9 should re-check both against the approved LLM additions.
 - If an upload commits just before T13 cancels the orders, that order stays COMPLETED on the expired visit (narrow race, harmless).
 - The client duplicate check uses `activeVisitsToday`, which only covers visits dated today. A same-dept REVIEW visit checked in from an earlier date is still blocked, but only by the server's 409 on Confirm (the message is the same).
 - Playwright full-page screenshots show the fixed sidebar cut off at 768 px (a capture artifact); the real page is fine.
@@ -266,10 +286,15 @@
 - Diagnostics: no "Fusion started" toast or Fusion ready/failed chip yet (§11.4, E21, E22). Only the labelled slot exists until Prompt 10. Uploads have no progress bar (≤ 10 MB on the LAN is quick).
 - Seeded Kamla Devi's Blood Sugar order (16 Nov) is on the worklist as "3 d 9 h", because her visit is still TESTS_PENDING.
 - A success toast after Mark completed briefly covers the right end of the filter row (top-right toasts, 5 s).
-- A failed Mark completed / Cancel test shows the error twice while the drawer is open: inline and as a toast (the toast stays until dismissed). Esc then dismisses the toast first; a second Esc closes the drawer.
+- The LLM can invent details: in the benchmark it added symptoms (e.g. CHEST_PAIN for "sir dard") and false red flags (llama 7 in 30 sentences), and in the smoke test the summary added "with rapid breathing", which the patient never said. Red flags only raise urgency and staff confirm every one (§8.9); the summary carries "AI · verify".
+- The LLM alone is weaker than the keywords on symptoms (56.7% vs 73.3% exact); Hinglish is weakest (30–60% for every model). The merge (§8.4) is what helps.
+- LLM latency depends on the Mac's state: with macOS media analysis running (~200% CPU, 5 GB swap) the same models took 4.6–6.9 s median, and the 6 s timeout would fall back to rules often. Close heavy apps before a demo.
+- The keyword lists miss some phrasings the LLM catches: "seene mein bahut tez dard" (words between), "a snake bit", "fits right now", "knees hurting". Not changed in Prompt 9.
+- The 30 benchmark sentences are not doctor-labelled, and the prompt variants were compared on the same set (§25.2 doctor validation and the §25.3 age/gender swaps are still to do).
+- `warmUpKeywords` is tested only on the warm path; the cold cost (~0.7 s) was measured by hand and in the benchmark.
 
 ## Next step
-- Prompt 9 — Ollama LLM triage + benchmark. Diagnostics shots: `npm run e2e -w client -- e2e/diagnostics.spec.ts e2e/diagnostics-shots.spec.ts` (saves `.shots/diagnostics-*`).
+- Prompt 10 — fusion service + viewer. Re-run the triage benchmark after any prompt or model change: `npm run bench:triage` (keep the Mac otherwise idle).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.

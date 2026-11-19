@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keywordCheck, normalize, SYMPTOM_KEYWORDS } from './keywords.js';
+import { keywordCheck, normalize, SYMPTOM_KEYWORDS, warmUpKeywords } from './keywords.js';
 import { CHIP_KEYS, type SymptomKey } from './types.js';
 
 describe('normalize', () => {
@@ -95,4 +95,15 @@ it('empty text gives nothing', () => {
     keywordRedFlags: [],
   });
   expect(keywordCheck('   ').keywordSymptoms).toEqual([]);
+});
+
+describe('warmUpKeywords (§8.10)', () => {
+  it('after the warm-up, a first-time English and Hindi check each take < 50 ms', () => {
+    warmUpKeywords();
+    for (const text of ['seene mein dard aur pasina', 'सीने में दर्द और पसीना', 'chest pain']) {
+      const t0 = performance.now();
+      keywordCheck(text);
+      expect(performance.now() - t0).toBeLessThan(50);
+    }
+  });
 });

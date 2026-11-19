@@ -1,0 +1,524 @@
+// Prompt 9 / PRD §8.7, §8.10, §25.3: benchmark the triage LLM step on this Mac.
+//
+//   npm run bench:triage                      # qwen2.5:3b, llama3.2:3b, phi3:mini, qwen2.5:7b (if installed)
+//   npm run bench:triage -- --models a,b      # other Ollama models
+//
+// Runs the 30 sentences in cases.json (10 scenarios × en / Hinglish / Hindi) through the
+// SAME extractor and prompt the server uses (server/src/services/triage/llm.ts), then
+// through the full §8.4 pipeline (keywords + LLM + rules). No Mongo needed. Writes
+// results/benchmark_cases.csv, results/benchmark_summary.csv and results/REPORT.md.
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import { performance } from 'node:perf_hooks';
+import {
+  SERVER_PROMPT,
+  createOllamaExtractor,
+  warmUpLlm,
+  type PromptOptions,
+} from '../../server/src/services/triage/llm.js';
+import { warmUpKeywords } from '../../server/src/services/triage/keywords.js';
+import { llmExtractionSchema } from '../../server/src/services/triage/schema.js';
+import { runTriage } from '../../server/src/services/triage/triageService.js';
+import {
+  CHIP_KEYS,
+  RED_FLAG_KEYS,
+  type ChipKey,
+  type Duration,
+  type LlmOutcome,
+  type RedFlagKey,
+  type Severity,
+} from '../../server/src/services/triage/types.js';
+
+const DEFAULT_MODELS = ['qwen2.5:3b', 'llama3.2:3b', 'phi3:mini', 'qwen2.5:7b'];
+const BASE_URL = process.env.OLLAMA_URL ?? 'http://localhost:11434';
+/** Long, so true latency is measured; the server's own limit is Settings llmTimeoutMs (6 s). */
+const CALL_TIMEOUT_MS = 30_000;
+/** §8.7 / §8.10 limits a model must meet to be recommended. */
+const MAX_MEDIAN_MS = 3000;
+const MAX_P95_MS = 6000;
+const KEYWORDS_ONLY = 'keywords only (no LLM)';
+/** Prompt variants (llm.ts PromptOptions): plain keys, or keys + keyword vocabulary. */
+const VARIANTS: { id: string; prompt: PromptOptions }[] = [
+  { id: 'plain', prompt: { vocabulary: false } },
+  { id: 'vocab', prompt: { vocabulary: true } },
+];
+
+interface Case {
+  id: string;
+  scenario: string;
+  topic: string;
+  lang: 'en' | 'hinglish' | 'hi';
+  text: string;
+  age: number;
+  duration: Duration;
+  severity: Severity;
+  expectedSymptoms: ChipKey[];
+  expectedRedFlags: RedFlagKey[];
+  acceptableExtraRedFlags: RedFlagKey[];
+}
+
+type Outcome = 'ok' | 'invalid_json' | 'schema_invalid' | 'http_error' | 'timeout';
+
+interface Row {
+  model: string;
+  c: Case;
+  outcome: Outcome;
+  error: string;
+  ms: number | null;
+  llmSymptoms: ChipKey[];
+  llmRedFlags: RedFlagKey[];
+  summary: string;
+  symptomsExact: boolean;
+  pipelineSymptoms: ChipKey[];
+  pipelineExact: boolean;
+  pipelineRedFlags: RedFlagKey[];
+  band: string;
+  confidence: string;
+}
+
+const here = (p: string) => new URL(p, import.meta.url);
+const { cases } = JSON.parse(readFileSync(here('./cases.json'), 'utf8')) as { cases: Case[] };
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i >= 0 ? process.argv[i + 1] : undefined;
+}
+
+const scored = (keys: readonly string[]): ChipKey[] =>
+  CHIP_KEYS.filter((k) => k !== 'OTHER' && keys.includes(k));
+const flags = (keys: readonly string[]): RedFlagKey[] =>
+  RED_FLAG_KEYS.filter((k) => keys.includes(k));
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x) => b.includes(x));
+
+async function installedModels(): Promise<string[]> {
+  const res = await fetch(`${BASE_URL}/api/tags`);
+  if (!res.ok) throw new Error(`Ollama /api/tags HTTP ${res.status}`);
+  const body = (await res.json()) as { models: { name: string }[] };
+  return body.models.map((m) => m.name);
+}
+
+/** Unload a model (keep_alive 0) so the next one runs alone, as in production. */
+async function unload(model: string): Promise<void> {
+  await fetch(`${BASE_URL}/api/generate`, {
+    method: 'POST',
+    body: JSON.stringify({ model, keep_alive: 0 }),
+  }).catch(() => undefined);
+}
+
+async function ollamaVersion(): Promise<string> {
+  try {
+    const res = await fetch(`${BASE_URL}/api/version`);
+    return ((await res.json()) as { version: string }).version;
+  } catch {
+    return 'unknown';
+  }
+}
+
+/** One extraction, classified. */
+async function extract(model: string, prompt: PromptOptions, text: string) {
+  const llm = createOllamaExtractor({ baseUrl: BASE_URL, model, prompt });
+  const t0 = performance.now();
+  let out: LlmOutcome;
+  try {
+    out = await llm(text, { signal: AbortSignal.timeout(CALL_TIMEOUT_MS) });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    const timeout = err instanceof Error && (err.name === 'TimeoutError' || /abort/i.test(msg));
+    return {
+      outcome: (timeout ? 'timeout' : 'http_error') as Outcome,
+      error: msg,
+      ms: null,
+      out: null,
+    };
+  }
+  const ms = Math.round(performance.now() - t0);
+  if (out.status !== 'OK')
+    return { outcome: 'invalid_json' as Outcome, error: 'not JSON', ms, out };
+  const parsed = llmExtractionSchema.safeParse(out.data);
+  if (!parsed.success) {
+    return {
+      outcome: 'schema_invalid' as Outcome,
+      error: parsed.error.issues[0]?.message ?? '',
+      ms,
+      out,
+    };
+  }
+  return { outcome: 'ok' as Outcome, error: '', ms, out: { ...out, data: parsed.data } };
+}
+
+async function runCase(
+  model: string,
+  llmModel: string | null,
+  prompt: PromptOptions,
+  c: Case,
+): Promise<Row> {
+  const input = {
+    age: c.age,
+    chips: [] as ChipKey[],
+    freeText: c.text,
+    duration: c.duration,
+    severity: c.severity,
+  };
+  let e: Awaited<ReturnType<typeof extract>> | null = null;
+  if (llmModel) e = await extract(llmModel, prompt, c.text);
+  // Full §8.4 pipeline with that one LLM answer (the LLM is not called twice).
+  const replay: LlmOutcome = e?.out ?? { status: 'FAILED', raw: { error: e?.error ?? 'no LLM' } };
+  const p = await runTriage(input, {
+    llmExtract: model === KEYWORDS_ONLY ? undefined : () => Promise.resolve(replay),
+    llmTimeoutMs: CALL_TIMEOUT_MS,
+  });
+  const llmSymptoms =
+    e?.out?.status === 'OK' && e.outcome === 'ok' ? scored(e.out.data.symptoms) : [];
+  const llmRedFlags =
+    e?.out?.status === 'OK' && e.outcome === 'ok' ? flags(e.out.data.red_flags) : [];
+  // Keywords-only baseline: score the keyword symptoms / flags in the same columns.
+  const predSymptoms = model === KEYWORDS_ONLY ? scored(p.symptoms) : llmSymptoms;
+  return {
+    model,
+    c,
+    outcome: e?.outcome ?? 'ok',
+    error: e?.error ?? '',
+    ms: e?.ms ?? p.ms,
+    llmSymptoms: predSymptoms,
+    llmRedFlags: model === KEYWORDS_ONLY ? flags(p.redFlags) : llmRedFlags,
+    summary: e?.out?.status === 'OK' && e.outcome === 'ok' ? e.out.data.summary_en : '',
+    symptomsExact: sameSet(predSymptoms, c.expectedSymptoms),
+    pipelineSymptoms: scored(p.symptoms),
+    pipelineExact: sameSet(scored(p.symptoms), c.expectedSymptoms),
+    pipelineRedFlags: flags(p.redFlags),
+    band: p.redFlags.length > 0 ? `URGENT (red flag)` : p.suggestedBand,
+    confidence: p.confidence,
+  };
+}
+
+function quantile(xs: number[], q: number): number {
+  if (xs.length === 0) return NaN;
+  const s = [...xs].sort((a, b) => a - b);
+  const pos = (s.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return Math.round(s[lo]! + (s[hi]! - s[lo]!) * (pos - lo));
+}
+
+interface Summary {
+  model: string;
+  ollamaModel: string;
+  variant: string;
+  n: number;
+  symptomExactPct: number;
+  pipelineSymptomExactPct: number;
+  symptomPrecision: number;
+  symptomRecall: number;
+  symptomF1: number;
+  llmRedFlagRecallPct: number;
+  falseRedFlags: number;
+  pipelineRedFlagRecallPct: number;
+  invalidJsonPct: number;
+  errors: number;
+  medianMs: number;
+  p95Ms: number;
+  over3sPct: number;
+  over6sPct: number;
+  bandConsistencyPct: number;
+  warmUpMs: number | null;
+}
+
+function summarise(model: string, rows: Row[], warmUpMs: number | null): Summary {
+  let tp = 0,
+    fp = 0,
+    fn = 0,
+    rfHit = 0,
+    rfAll = 0,
+    rfFalse = 0,
+    pipeHit = 0;
+  for (const r of rows) {
+    const exp = r.c.expectedSymptoms;
+    tp += r.llmSymptoms.filter((s) => exp.includes(s)).length;
+    fp += r.llmSymptoms.filter((s) => !exp.includes(s)).length;
+    fn += exp.filter((s) => !r.llmSymptoms.includes(s)).length;
+    rfAll += r.c.expectedRedFlags.length;
+    rfHit += r.c.expectedRedFlags.filter((f) => r.llmRedFlags.includes(f)).length;
+    pipeHit += r.c.expectedRedFlags.filter((f) => r.pipelineRedFlags.includes(f)).length;
+    const allowed = [...r.c.expectedRedFlags, ...r.c.acceptableExtraRedFlags];
+    rfFalse += r.llmRedFlags.filter((f) => !allowed.includes(f)).length;
+  }
+  const precision = tp + fp === 0 ? 0 : tp / (tp + fp);
+  const recall = tp + fn === 0 ? 0 : tp / (tp + fn);
+  const ms = rows.map((r) => r.ms).filter((x): x is number => x !== null);
+  const byScenario = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const set = byScenario.get(r.c.scenario) ?? new Set<string>();
+    set.add(r.band);
+    byScenario.set(r.c.scenario, set);
+  }
+  const pct = (a: number, b: number) => (b === 0 ? 0 : Math.round((1000 * a) / b) / 10);
+  return {
+    model,
+    ollamaModel: model,
+    variant: '',
+    n: rows.length,
+    symptomExactPct: pct(rows.filter((r) => r.symptomsExact).length, rows.length),
+    pipelineSymptomExactPct: pct(rows.filter((r) => r.pipelineExact).length, rows.length),
+    symptomPrecision: Math.round(precision * 100) / 100,
+    symptomRecall: Math.round(recall * 100) / 100,
+    symptomF1:
+      precision + recall === 0
+        ? 0
+        : Math.round((200 * precision * recall) / (precision + recall)) / 100,
+    llmRedFlagRecallPct: pct(rfHit, rfAll),
+    falseRedFlags: rfFalse,
+    pipelineRedFlagRecallPct: pct(pipeHit, rfAll),
+    invalidJsonPct: pct(
+      rows.filter((r) => r.outcome === 'invalid_json' || r.outcome === 'schema_invalid').length,
+      rows.length,
+    ),
+    errors: rows.filter((r) => r.outcome === 'http_error' || r.outcome === 'timeout').length,
+    medianMs: quantile(ms, 0.5),
+    p95Ms: quantile(ms, 0.95),
+    over3sPct: pct(ms.filter((x) => x > 3000).length, ms.length),
+    over6sPct: pct(ms.filter((x) => x > 6000).length, ms.length),
+    bandConsistencyPct: pct(
+      [...byScenario.values()].filter((s) => s.size === 1).length,
+      byScenario.size,
+    ),
+    warmUpMs,
+  };
+}
+
+/** §8.7: best symptom accuracy within the latency limits; ties → red-flag recall, F1, p95. */
+function recommend(summaries: Summary[]): { pick: Summary | null; eligible: Summary[] } {
+  const eligible = summaries.filter(
+    (s) => s.model !== KEYWORDS_ONLY && s.medianMs <= MAX_MEDIAN_MS && s.p95Ms <= MAX_P95_MS,
+  );
+  const sorted = [...eligible].sort(
+    (a, b) =>
+      b.symptomExactPct - a.symptomExactPct ||
+      b.llmRedFlagRecallPct - a.llmRedFlagRecallPct ||
+      b.symptomF1 - a.symptomF1 ||
+      a.p95Ms - b.p95Ms,
+  );
+  return { pick: sorted[0] ?? null, eligible };
+}
+
+const csvCell = (v: unknown) => {
+  const s = Array.isArray(v) ? v.join(' ') : v === null || v === undefined ? '' : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+const csv = (header: string[], rows: unknown[][]) =>
+  [header, ...rows].map((r) => r.map(csvCell).join(',')).join('\n') + '\n';
+
+function table(summaries: Summary[]): string {
+  const h = [
+    'Model',
+    'Symptom exact',
+    'Symptom F1',
+    'Pipeline symptom exact',
+    'LLM red-flag recall',
+    'False red flags',
+    'Pipeline red-flag recall',
+    'Invalid JSON',
+    'Errors',
+    'Median',
+    'p95',
+    '> 3 s',
+    '> 6 s',
+    '§25.3 same band',
+  ];
+  const lines = [`| ${h.join(' | ')} |`, `|${h.map(() => '---').join('|')}|`];
+  for (const s of summaries) {
+    const llm = s.model !== KEYWORDS_ONLY;
+    lines.push(
+      `| ${[
+        s.model,
+        `${s.symptomExactPct}%`,
+        s.symptomF1.toFixed(2),
+        `${s.pipelineSymptomExactPct}%`,
+        `${s.llmRedFlagRecallPct}%`,
+        s.falseRedFlags,
+        `${s.pipelineRedFlagRecallPct}%`,
+        llm ? `${s.invalidJsonPct}%` : '—',
+        llm ? s.errors : '—',
+        llm ? `${(s.medianMs / 1000).toFixed(2)} s` : `${s.medianMs} ms`,
+        llm ? `${(s.p95Ms / 1000).toFixed(2)} s` : `${s.p95Ms} ms`,
+        llm ? `${s.over3sPct}%` : '—',
+        llm ? `${s.over6sPct}%` : '—',
+        `${s.bandConsistencyPct}%`,
+      ].join(' | ')} |`,
+    );
+  }
+  return lines.join('\n');
+}
+
+async function main() {
+  const wanted = (arg('models') ?? DEFAULT_MODELS.join(','))
+    .split(',')
+    .map((m) => m.trim())
+    .filter(Boolean);
+  const installed = await installedModels();
+  const models = wanted.filter((m) => installed.includes(m));
+  // Default candidates that aren't installed are reported too (e.g. qwen2.5:7b, §8.7).
+  const skipped = [...new Set([...wanted, ...DEFAULT_MODELS])].filter(
+    (m) => !installed.includes(m),
+  );
+  const version = await ollamaVersion();
+  console.log(
+    `Ollama ${version} at ${BASE_URL}; models: ${models.join(', ')}; skipped (not installed): ${skipped.join(', ') || 'none'}`,
+  );
+
+  const allRows: Row[] = [];
+  const summaries: Summary[] = [];
+  for (const m of installed) await unload(m); // start with nothing loaded
+  const load0 = os.loadavg()[0];
+  const variants = (arg('variants') ?? VARIANTS.map((v) => v.id).join(','))
+    .split(',')
+    .map((id) => VARIANTS.find((v) => v.id === id.trim()))
+    .filter((v): v is (typeof VARIANTS)[number] => v !== undefined);
+  // Baseline: keywords + rules only. Warm the regexes first (untimed), as the server does
+  // at start; the first-ever Devanagari check otherwise costs ~0.5 s.
+  warmUpKeywords();
+  {
+    const rows: Row[] = [];
+    for (const c of cases) rows.push(await runCase(KEYWORDS_ONLY, null, SERVER_PROMPT, c));
+    allRows.push(...rows);
+    summaries.push(summarise(KEYWORDS_ONLY, rows, null));
+  }
+  for (const model of models) {
+    for (const v of variants) {
+      const label = `${model} · ${v.id}`;
+      const w = await warmUpLlm({ baseUrl: BASE_URL, model, prompt: v.prompt });
+      if (!w.ok) {
+        console.log(`  ${label}: warm-up failed (${w.error}); skipped`);
+        if (!skipped.includes(model)) skipped.push(model);
+        continue;
+      }
+      console.log(`${label}: warm-up ${(w.ms / 1000).toFixed(1)} s`);
+      const rows: Row[] = [];
+      for (const c of cases) {
+        const r = await runCase(label, model, v.prompt, c);
+        rows.push(r);
+        console.log(
+          `  ${c.id.padEnd(12)} ${String(r.ms ?? '—').padStart(6)} ms  ${r.outcome.padEnd(8)} ` +
+            `sym=${r.llmSymptoms.join('+') || '∅'}${r.symptomsExact ? ' ✓' : ' ✗'}  rf=${r.llmRedFlags.join('+') || '∅'}`,
+        );
+      }
+      allRows.push(...rows);
+      summaries.push({ ...summarise(label, rows, w.ms), ollamaModel: model, variant: v.id });
+    }
+    await unload(model);
+  }
+  const load1 = os.loadavg()[0];
+
+  const { pick, eligible } = recommend(summaries);
+  const out = here('./results/');
+  mkdirSync(out, { recursive: true });
+
+  writeFileSync(
+    new URL('benchmark_cases.csv', out),
+    csv(
+      [
+        'model',
+        'case',
+        'scenario',
+        'lang',
+        'text',
+        'outcome',
+        'error',
+        'ms',
+        'expected_symptoms',
+        'llm_symptoms',
+        'symptoms_exact',
+        'expected_red_flags',
+        'llm_red_flags',
+        'pipeline_symptoms',
+        'pipeline_red_flags',
+        'pipeline_band',
+        'confidence',
+        'summary_en',
+      ],
+      allRows.map((r) => [
+        r.model,
+        r.c.id,
+        r.c.scenario,
+        r.c.lang,
+        r.c.text,
+        r.outcome,
+        r.error,
+        r.ms,
+        r.c.expectedSymptoms,
+        r.llmSymptoms,
+        r.symptomsExact,
+        r.c.expectedRedFlags,
+        r.llmRedFlags,
+        r.pipelineSymptoms,
+        r.pipelineRedFlags,
+        r.band,
+        r.confidence,
+        r.summary,
+      ]),
+    ),
+  );
+  const keys = Object.keys(summaries[0]!) as (keyof Summary)[];
+  writeFileSync(
+    new URL('benchmark_summary.csv', out),
+    csv(
+      keys,
+      summaries.map((s) => keys.map((k) => s[k])),
+    ),
+  );
+
+  // Per-language symptom accuracy, for the report.
+  const langLine = (model: string) => {
+    const rows = allRows.filter((r) => r.model === model);
+    return (['en', 'hinglish', 'hi'] as const)
+      .map((l) => {
+        const rs = rows.filter((r) => r.c.lang === l);
+        return `${l} ${Math.round((100 * rs.filter((r) => r.symptomsExact).length) / rs.length)}%`;
+      })
+      .join(' · ');
+  };
+
+  const date = new Date().toISOString().slice(0, 10);
+  const machine = `${os.cpus()[0]?.model ?? 'unknown CPU'}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM, macOS ${os.release()}`;
+  const report = `# Triage LLM benchmark (Prompt 9)
+
+${date} · ${machine} · Ollama ${version} · \`npm run bench:triage\`
+
+**Recommendation: ${pick ? `\`${pick.ollamaModel}\` with the \`${pick.variant}\` prompt` : 'none (no model met the latency limits)'}.**${
+    pick
+      ? ` Best symptom accuracy among the runs with median ≤ ${MAX_MEDIAN_MS / 1000} s and p95 ≤ ${MAX_P95_MS / 1000} s on this Mac (§8.7, §8.10); ties go to red-flag recall. Set as Settings \`llmModel\` and \`SERVER_PROMPT\` in llm.ts.`
+      : ''
+  }
+
+Machine load (1-min load average) at the start ${load0.toFixed(1)}, at the end ${load1.toFixed(1)}. Latency on this 8 GB Mac depends on what else is running.
+
+${table(summaries)}
+
+Per language (LLM symptom exact match): ${summaries.map((s) => `**${s.model}** ${langLine(s.model)}`).join('; ')}.
+
+Eligible (median ≤ ${MAX_MEDIAN_MS / 1000} s, p95 ≤ ${MAX_P95_MS / 1000} s): ${eligible.map((s) => s.model).join(', ') || 'none'}.
+
+## Method
+- 30 sentences: 10 scenarios × English, Hinglish and Hindi (\`cases.json\`); 4 scenarios (12 sentences) carry red flags (CARDIAC, BITE, ACTIVE_SEIZURE, PREGNANCY_DANGER). Written for this benchmark, not doctor-labelled (§25.2 is separate).
+- Each model runs alone (every other model unloaded first) through the server's own extractor (\`server/src/services/triage/llm.ts\`: same system prompt, 6 few-shot examples, JSON-schema \`format\`, temperature 0, keep_alive 30m). One warm-up request first, then each sentence once. Per-call timeout ${CALL_TIMEOUT_MS / 1000} s so the true latency is measured (the server gives up at Settings \`llmTimeoutMs\`, 6 s, and falls back to rules).
+- Two prompt variants per model (\`PromptOptions\` in llm.ts): **plain** lists each key with its English and Hindi label; **vocab** also lists up to 4 romanised phrases per key from the keyword config (\`keywords.ts\`, written before this benchmark).
+- **Symptom exact**: the LLM's §8.3 chip keys equal the expected set (OTHER and §8.5 signal keys such as SWEATING are not scored). **F1**: micro over all sentences. **Pipeline symptom exact**: the same check on the merged symptoms (keywords ∪ LLM) the rules actually see.
+- **LLM red-flag recall**: expected red flags the LLM itself returned. **False red flags**: returned flags that are neither expected nor clinically acceptable for that sentence. **Pipeline red-flag recall**: red flags after the full §8.4 pipeline (keywords ∪ LLM, then the §8.5 rules) — what the Staff Desk would show.
+- **Invalid JSON**: replies that are not JSON or fail the §8.7 zod schema. **Errors**: HTTP errors or timeouts.
+- **§25.3 same band**: % of the 10 scenarios whose pipeline band is identical across the three phrasings (red flag counts as one band).
+- "${KEYWORDS_ONLY}" is the pipeline with the LLM SKIPPED, the baseline the LLM must improve on.
+
+## Not run
+${skipped.length ? skipped.map((m) => `- \`${m}\`: ${m === 'qwen2.5:7b' ? 'not installed and deliberately not pulled (decision 2026-11-19). It is a ~4.7 GB download, and on this 8 GB M2 it would share memory with MongoDB, the dev servers, the browser and the fusion service, so it is unlikely to meet the 3 s median.' : 'not installed or failed to load.'}`).join('\n') : '- none'}
+
+Files: \`benchmark_cases.csv\` (one row per run × sentence, with outputs), \`benchmark_summary.csv\`.
+`;
+  writeFileSync(new URL('REPORT.md', out), report);
+  console.log(`\n${table(summaries)}\n`);
+  console.log(`Recommendation: ${pick?.model ?? 'none'}`);
+  console.log(
+    `Wrote eval/triage_eval/results/{benchmark_cases.csv,benchmark_summary.csv,REPORT.md}`,
+  );
+}
+
+await main();

@@ -95,7 +95,7 @@ test('Diagnostics Desk: empty, error and loading states', async ({ browser, requ
     await expect(token).toBeFocused();
   });
 
-  await test.step('the drawer stays open while Mark completed runs; the toast comes after', async () => {
+  await test.step('the drawer stays open while Mark completed runs; an error shows only inside it, success as a toast', async () => {
     let release: (ok: boolean) => void = () => {};
     await page.route('**/api/tests/*/complete', (r) => {
       release = (ok) =>
@@ -136,12 +136,14 @@ test('Diagnostics Desk: empty, error and loading states', async ({ browser, requ
       } else {
         await expect(drawer).toBeVisible();
         await expect(drawer.getByText(/This test is no longer open/)).toBeVisible();
+        // The drawer is open, so the error shows only inside it: no toast as well.
+        await page.waitForTimeout(300);
         await expect(
           page.getByText("Couldn't mark X-ray for O-014 completed", { exact: true }),
-        ).toBeVisible();
-        // Closable again once the request is done (Esc would dismiss the toast first).
+        ).toHaveCount(0);
+        // Closable again once the request is done; Esc goes straight to the drawer.
         await expect(close).toBeEnabled();
-        await close.click();
+        await page.keyboard.press('Escape');
         await expect(drawer).toBeHidden();
       }
     }

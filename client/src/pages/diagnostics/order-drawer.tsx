@@ -26,6 +26,7 @@ import {
 } from '@/components/ui/sheet';
 import { useStaffT } from '@/i18n/use-staff-t';
 import { formatOrderedAt } from '@/lib/diagnostics';
+import { markOrderDrawerOpen } from '@/lib/open-order-drawers';
 import { minutesBetween } from '@/lib/format';
 import { waitingText } from './waiting-text';
 
@@ -33,7 +34,8 @@ import { waitingText } from './waiting-text';
 // files) + optional result note → Mark completed; or Cancel with a required reason
 // (§9.3, E17). Server errors (E23 backstop, a test closed meanwhile) show in the drawer.
 // While an upload or cancel runs the drawer can't be closed (Esc, outside click and the
-// X are blocked); the success/error toasts come from the hooks, so they show either way.
+// X are blocked). A failure shows only inside the open drawer; the hooks toast success,
+// and an error only if the drawer has already closed (lib/open-order-drawers).
 
 export function OrderDrawer({
   item,
@@ -107,6 +109,7 @@ function DrawerForm({ item, now, onDone }: { item: WorklistItem; now: Date; onDo
   const busy = complete.isPending || cancel.isPending;
   const room = rooms.data?.find((r) => r.code === item.locationCode);
   const label = { orderId: item.orderId, testName: item.testName, token: item.token };
+  React.useEffect(() => markOrderDrawerOpen(item.orderId), [item.orderId]);
   // The last failed action's error, shown inline; cleared when the user changes course.
   const failed = cancelling ? cancel.error : complete.error;
   const serverError = failed

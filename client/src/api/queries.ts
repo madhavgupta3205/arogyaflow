@@ -29,12 +29,13 @@ import type {
   SearchResult,
   Settings,
   Slip,
-  TriageResult,
+  TriagePreview,
   User,
   Visit,
   VisitDetail,
   VisitNotes,
 } from './types';
+import { isOrderDrawerOpen } from '@/lib/open-order-drawers';
 
 const STATIC = { staleTime: 5 * 60_000 } as const;
 const LIVE = LIVE_LIST;
@@ -167,7 +168,7 @@ export function useVisitDetail(id: string | null, opts: { live?: boolean } = {})
 export function useTriagePreview() {
   return useMutation({
     mutationFn: (body: TriageInputBody) =>
-      apiFetch<TriageResult>('/triage/preview', { method: 'POST', body }),
+      apiFetch<TriagePreview>('/triage/preview', { method: 'POST', body }),
   });
 }
 
@@ -202,6 +203,7 @@ export function useEmergencyHandoff() {
           deptCode: body.deptCode,
           triageInput: body.triageInput,
           triageResult: body.triageResult,
+          ...(body.previewToken ? { previewToken: body.previewToken } : {}),
         },
       }),
     onSuccess: invalidate,
@@ -453,9 +455,10 @@ export function isStaleOrderError(err: unknown): boolean {
 }
 
 /**
- * Feedback lives in the hook, not the drawer, so the toast still shows if the drawer
- * has gone by the time the request settles. Errors also stay on the mutation for the
- * drawer's inline notice.
+ * Feedback lives in the hook, not the drawer, so it still shows if the drawer has gone
+ * by the time the request settles. A failure while the order's drawer is open shows
+ * only inside the drawer (from the mutation's `error`); the error toast is for a drawer
+ * that has already closed.
  */
 function useOrderActionFeedback(kind: 'complete' | 'cancel') {
   const t = useStaffT();
@@ -470,6 +473,7 @@ function useOrderActionFeedback(kind: 'complete' | 'cancel') {
       );
     },
     onError: (err: unknown, v: OrderLabel) => {
+      if (isOrderDrawerOpen(v.orderId)) return;
       const names = { test: v.testName, token: v.token };
       toast({
         title: t(`diagnostics.drawer.${kind}Failed`, names),

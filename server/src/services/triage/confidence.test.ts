@@ -34,7 +34,7 @@ describe('§8.8 confidence', () => {
       'MEDIUM',
     ],
     ['free text, no hit, FAILED → LOW', { hasFreeText: true, llmStatus: 'FAILED' }, 'LOW'],
-    // LLM OK (ready for Prompt 9)
+    // LLM OK
     [
       'OK, LLM symptoms = chips/keywords → HIGH',
       {
@@ -52,9 +52,41 @@ describe('§8.8 confidence', () => {
       'MEDIUM',
     ],
     [
-      'OK, chips have a symptom the LLM missed → MEDIUM',
-      { hasFreeText: true, chips: ['COUGH', 'FEVER'], llmStatus: 'OK', llmSymptoms: ['COUGH'] },
+      'OK, a ticked chip the free text never mentions is not a disagreement → HIGH',
+      {
+        hasFreeText: true,
+        chips: ['COUGH', 'FEVER'],
+        keywordSymptoms: ['COUGH'],
+        llmStatus: 'OK',
+        llmSymptoms: ['COUGH'],
+      },
+      'HIGH',
+    ],
+    [
+      'OK, keywords found a symptom in the text the LLM missed → MEDIUM (vice versa)',
+      {
+        hasFreeText: true,
+        chips: ['COUGH'],
+        keywordSymptoms: ['FEVER'],
+        llmStatus: 'OK',
+        llmSymptoms: ['COUGH'],
+      },
       'MEDIUM',
+    ],
+    [
+      'OK, LLM symptom already ticked as a chip → HIGH',
+      { hasFreeText: true, chips: ['FEVER'], llmStatus: 'OK', llmSymptoms: ['FEVER'] },
+      'HIGH',
+    ],
+    [
+      'E11: OK, no keyword hit, the LLM found symptoms → MEDIUM',
+      { hasFreeText: true, llmStatus: 'OK', llmSymptoms: ['FEVER'] },
+      'MEDIUM',
+    ],
+    [
+      'E11: OK, no keyword hit and the LLM found nothing → LOW',
+      { hasFreeText: true, llmStatus: 'OK', llmSymptoms: [] },
+      'LOW',
     ],
     [
       'OK, nothing recognised anywhere → LOW',

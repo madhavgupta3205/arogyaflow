@@ -1,3 +1,4 @@
+import { performance } from 'node:perf_hooks';
 import { describe, expect, it } from 'vitest';
 import { triageInputSchema } from './schema.js';
 import { input, triage } from './testHelpers.js';
@@ -177,6 +178,71 @@ describe('runTriage pipeline (§8.4)', () => {
       llmTimeoutMs: T,
     });
     expect(r.suggestedBand).toBe('URGENT');
+  });
+});
+
+describe('Prompt 9: LLM additions to the pipeline', () => {
+  const ok =
+    (data: Partial<LlmExtraction>): LlmExtractor =>
+    () =>
+      Promise.resolve({ status: 'OK', raw: {}, data: extraction(data) });
+
+  it('§8.7: summary_en longer than 20 words is cut to 20, result still OK', async () => {
+    const long = Array.from({ length: 30 }, (_, i) => `w${i}`).join(' ');
+    const r = await runTriage(input({ freeText: 'bukhar' }), {
+      llmExtract: ok({ symptoms: ['FEVER'], summary_en: long }),
+      llmTimeoutMs: T,
+    });
+    expect(r.llmStatus).toBe('OK');
+    expect(r.summaryEn!.split(' ')).toHaveLength(20);
+    expect(r.summaryEn).toBe(long.split(' ').slice(0, 20).join(' '));
+  });
+
+  it('§8.7 example: an LLM signal key (SWEATING) completes CARDIAC with chest pain', async () => {
+    // The keywords know neither phrase, so only the LLM can supply both.
+    const r = await runTriage(input({ age: 50, freeText: 'dil ghabra raha, bheeg gaye' }), {
+      llmExtract: ok({ symptoms: ['CHEST_PAIN', 'SWEATING'] }),
+      llmTimeoutMs: T,
+    });
+    expect(r.symptoms).toEqual(['CHEST_PAIN']); // signals are not symptoms
+    expect(r.redFlags).toEqual(['CARDIAC']);
+    expect(r.suggestedBand).toBe('URGENT');
+  });
+
+  it('E11: text the keywords do not understand, LLM finds symptoms → MEDIUM, band from rules', async () => {
+    const r = await runTriage(input({ freeText: 'ਮੈਨੂੰ ਦੋ ਦਿਨਾਂ ਤੋਂ ਬੁਖਾਰ ਹੈ' }), {
+      llmExtract: ok({ symptoms: ['FEVER'], language: 'pa' }),
+      llmTimeoutMs: T,
+    });
+    expect(r).toMatchObject({ llmStatus: 'OK', confidence: 'MEDIUM', suggestedBand: 'PRIORITY' });
+  });
+
+  it('E11: LLM finds nothing either → LOW (nurse check), ROUTINE', async () => {
+    const r = await runTriage(input({ freeText: 'ਕੁਝ ਠੀਕ ਨਹੀਂ ਲੱਗ ਰਿਹਾ' }), {
+      llmExtract: ok({ symptoms: [], language: 'other' }),
+      llmTimeoutMs: T,
+    });
+    expect(r).toMatchObject({ llmStatus: 'OK', confidence: 'LOW', suggestedBand: 'ROUTINE' });
+  });
+
+  it('LLM and keywords agree on the text → HIGH', async () => {
+    const r = await runTriage(input({ chips: ['HEADACHE'], freeText: 'bukhar aur khansi' }), {
+      llmExtract: ok({ symptoms: ['FEVER', 'COUGH'] }),
+      llmTimeoutMs: T,
+    });
+    expect(r.confidence).toBe('HIGH');
+  });
+
+  it('§8.10: keywords + rules (no LLM) take < 50 ms', async () => {
+    await triage({ chips: ['CHEST_PAIN'], freeText: 'warm-up' });
+    const t0 = performance.now();
+    const r = await triage({
+      age: 70,
+      chips: ['CHEST_PAIN', 'FEVER'],
+      freeText: 'seene mein dard, pasina, saans phool rahi hai, बुखार भी है '.repeat(8),
+    });
+    expect(performance.now() - t0).toBeLessThan(50);
+    expect(r.ms).toBeLessThan(50);
   });
 });
 

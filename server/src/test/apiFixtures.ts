@@ -139,7 +139,11 @@ export async function registrationBody(staffToken: string, o: PatientOpts = {}) 
   };
   const preview = await post('/triage/preview', staffToken, triageInput);
   if (preview.status !== 200) throw new Error(`preview failed: ${JSON.stringify(preview.body)}`);
-  const triageResult = preview.body as { suggestedBand: Band };
+  // Like the Staff Desk: the token travels next to the result, not inside it.
+  const triageResult = { ...preview.body } as { suggestedBand: Band } & Record<string, unknown>;
+  const previewToken = triageResult.previewToken as string;
+  delete triageResult.previewToken;
+  delete triageResult.previewExpiresAt;
   return {
     patient: { name: o.name ?? 'Ramesh Kumar', age, gender: 'M', phone: o.phone ?? '9811100001' },
     deptCode: o.dept ?? 'M',
@@ -147,6 +151,7 @@ export async function registrationBody(staffToken: string, o: PatientOpts = {}) 
     triageInput,
     triageResult,
     finalBand: o.finalBand ?? triageResult.suggestedBand,
+    previewToken,
     ...(o.changeReason ? { changeReason: o.changeReason } : {}),
     ...(o.redFlagOverrideReason ? { redFlagOverrideReason: o.redFlagOverrideReason } : {}),
   };

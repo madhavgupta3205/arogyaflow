@@ -13,6 +13,10 @@ const envSchema = z.object({
   JWT_SECRET: isProd ? z.string().min(16) : z.string().min(1).default('dev-only-arogyaflow-secret'),
   JWT_EXPIRES_IN: z.string().min(1).default('8h'), // PRD §11.1
   UPLOADS_DIR: z.string().min(1).default(DEFAULT_UPLOADS_DIR),
+  // PRD §8.7 triage LLM. `off` = no LLM step (llmStatus SKIPPED): server unit tests and
+  // the e2e run this way so they never depend on Ollama.
+  LLM_MODE: z.enum(['ollama', 'off']).default('ollama'),
+  OLLAMA_URL: z.url().default('http://localhost:11434'),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -1,0 +1,8 @@
+model,ollamaModel,variant,n,symptomExactPct,pipelineSymptomExactPct,symptomPrecision,symptomRecall,symptomF1,llmRedFlagRecallPct,falseRedFlags,pipelineRedFlagRecallPct,invalidJsonPct,errors,medianMs,p95Ms,over3sPct,over6sPct,bandConsistencyPct,warmUpMs
+keywords only (no LLM),keywords only (no LLM),,30,73.3,73.3,1,0.87,0.93,66.7,0,66.7,0,0,0,128,0,0,80,
+qwen2.5:3b · plain,qwen2.5:3b,plain,30,56.7,70,0.84,0.82,0.83,50,5,100,0,0,1436,1972,0,0,90,9969
+qwen2.5:3b · vocab,qwen2.5:3b,vocab,30,56.7,70,0.86,0.83,0.85,58.3,5,100,0,0,1704,2528,0,0,80,8116
+llama3.2:3b · plain,llama3.2:3b,plain,30,53.3,66.7,0.82,0.78,0.8,100,6,100,0,0,1840,2684,3.3,0,100,9548
+llama3.2:3b · vocab,llama3.2:3b,vocab,30,56.7,76.7,0.86,0.83,0.85,100,7,100,0,0,2430,3306,23.3,0,90,8618
+phi3:mini · plain,phi3:mini,plain,30,46.7,66.7,0.81,0.65,0.72,41.7,2,91.7,0,0,3092,3736,56.7,0,80,14600
+phi3:mini · vocab,phi3:mini,vocab,30,46.7,60,0.8,0.72,0.75,58.3,2,100,0,0,3309,4035,86.7,0,90,15743

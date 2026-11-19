@@ -12,17 +12,23 @@ import type { ReasonValue } from '@/lib/change-reason';
 
 // §11.2a result card + §8.9 staff confirmation. The rules decide the suggestion; the
 // AI part (summary) is tagged "AI suggestion" in slate (arogya-ui §4).
+// §8.8: MEDIUM shows the amber "Check symptoms" hint with the symptoms found; LOW shows
+// "Nurse please check" and preselects no band, so staff must choose one.
 
 interface TriageResultPanelProps {
   result: TriageResult;
   stale: boolean;
+  /** Why the result is stale (inputs edited, preview expired, no longer valid). */
+  staleMessage: string;
   /** Red-flag patient kept in the OPD, with the reason (null = not yet decided). */
   keptReason: string | null;
   onKeep: (reason: string) => void;
   onUndoKeep: () => void;
   onEmergency: () => void;
-  finalBand: Band;
+  /** null = nothing chosen yet (LOW confidence). */
+  finalBand: Band | null;
   onBand: (b: Band) => void;
+  bandError: string | undefined;
   reason: ReasonValue;
   onReason: (v: ReasonValue) => void;
   reasonError: string | undefined;
@@ -34,12 +40,14 @@ interface TriageResultPanelProps {
 export function TriageResultPanel({
   result,
   stale,
+  staleMessage,
   keptReason,
   onKeep,
   onUndoKeep,
   onEmergency,
   finalBand,
   onBand,
+  bandError,
   reason,
   onReason,
   reasonError,
@@ -50,7 +58,11 @@ export function TriageResultPanel({
   const t = useStaffT();
   const hasRedFlag = result.redFlags.length > 0;
   const showConfirm = !hasRedFlag || keptReason !== null;
-  const bandChanged = finalBand !== result.suggestedBand;
+  const bandChanged = finalBand !== null && finalBand !== result.suggestedBand;
+  const symptomNames = result.symptoms
+    .filter((k) => k !== 'OTHER')
+    .map((k) => t(`chips.${k}`))
+    .join(', ');
 
   return (
     <section
@@ -68,7 +80,7 @@ export function TriageResultPanel({
         </span>
       </div>
 
-      {stale ? <Notice tone="warning">{t('staff.register.staleResult')}</Notice> : null}
+      {stale ? <Notice tone="warning">{staleMessage}</Notice> : null}
 
       {hasRedFlag && keptReason === null ? (
         <RedFlagBanner
@@ -126,8 +138,21 @@ export function TriageResultPanel({
       {result.llmStatus === 'FAILED' ? (
         <Notice tone="info">{t('staff.register.result.fallback')}</Notice>
       ) : null}
+      {result.confidence === 'MEDIUM' ? (
+        <Notice
+          tone="warning"
+          title={t('staff.register.result.checkSymptoms')}
+          data-testid="check-symptoms"
+        >
+          {symptomNames
+            ? t('staff.register.result.checkSymptomsFound', { symptoms: symptomNames })
+            : t('staff.register.result.checkSymptomsNone')}
+        </Notice>
+      ) : null}
       {result.confidence === 'LOW' ? (
-        <Notice tone="warning">{t('staff.register.result.nurseCheck')}</Notice>
+        <Notice tone="warning" title={t('staff.register.result.nurseCheckTitle')}>
+          {t('staff.register.result.nurseCheck')}
+        </Notice>
       ) : null}
 
       {showConfirm ? (
@@ -142,8 +167,15 @@ export function TriageResultPanel({
               onChange={onBand}
               suggested={result.suggestedBand}
               disabled={busy}
+              invalid={bandError !== undefined}
+              describedBy={bandError ? 'final-band-error' : undefined}
               className="max-w-[420px]"
             />
+            {bandError ? (
+              <p id="final-band-error" className="text-xs text-error-text">
+                {bandError}
+              </p>
+            ) : null}
           </div>
           {bandChanged ? (
             <ReasonPicker

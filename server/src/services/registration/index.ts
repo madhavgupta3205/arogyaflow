@@ -9,13 +9,14 @@ import { Visit } from '../../models/Visit.js';
 import type { LeanVisit } from '../queue/queries.js';
 import { MS_PER_MINUTE } from '../queue/types.js';
 import { triageInputSchema } from '../triage/schema.js';
-import { triageResultSchema, verifyTriageResult } from '../triage/verify.js';
+import { triageResultSchema, verifyTriageResult, type TriageMismatch } from '../triage/verify.js';
 import { findOrCreatePatient, patientBodySchema } from '../patients/index.js';
 import type { TransitionCtx } from '../visits/common.js';
 import { buildSlip, type Slip } from './slip.js';
 import { redirectToEmergency, registerVisit, type TriageInput } from '../visits/register.js';
 
 const reason = z.string().trim().min(1).max(500);
+const previewTokenSchema = z.string().min(1).max(60_000).optional();
 
 /** §17.3 POST /visits body (+ `redFlagOverrideReason`, §17.3 keep-in-OPD note). */
 export const registerBodySchema = z.object({
@@ -27,6 +28,8 @@ export const registerBodySchema = z.object({
   finalBand: z.enum(BANDS),
   changeReason: reason.optional(),
   redFlagOverrideReason: reason.optional(),
+  /** Prompt 9: the signed token from POST /triage/preview (required when llmStatus is OK). */
+  previewToken: previewTokenSchema,
 });
 export type RegisterBody = z.infer<typeof registerBodySchema>;
 
@@ -36,28 +39,51 @@ export const emergencyBodySchema = z.object({
   deptCode: z.enum(DEPT_CODES),
   triageInput: triageInputSchema,
   triageResult: triageResultSchema,
+  previewToken: previewTokenSchema,
 });
 export type EmergencyBody = z.infer<typeof emergencyBodySchema>;
 
-const MISMATCH_MESSAGES = {
+const MISMATCH_MESSAGES: Record<TriageMismatch, string> = {
   INPUT_MISMATCH: 'triageResult does not match triageInput; run the preview again',
   MISSING_RED_FLAG: 'triageResult is missing a red flag raised by the rules',
   MISSING_SYMPTOM: 'triageResult is missing a symptom found by the rules',
   SUGGESTION_TOO_LOW: 'triageResult suggests a lower band than the rules',
   NOT_RULES_ONLY: 'Without the LLM, triageResult must equal the rules-only result',
-} as const;
+  TOKEN_REQUIRED: 'previewToken is required when llmStatus is OK; run the preview again',
+  TOKEN_INVALID: 'previewToken is not valid; run the preview again',
+  TOKEN_EXPIRED: 'The triage preview has expired; run the preview again',
+  TOKEN_INPUT_MISMATCH: 'triageInput differs from the signed preview; run the preview again',
+  NOT_SIGNED_RESULT: 'triageResult differs from the signed preview; run the preview again',
+};
 
-/** Verifies the client's triageResult; returns the one to store (server-built reasons). */
-async function checkTriage(body: {
-  patient: { age: number };
-  triageInput: RegisterBody['triageInput'];
-  triageResult: RegisterBody['triageResult'];
-}): Promise<RegisterBody['triageResult']> {
+/** HTTP error code per mismatch: the token ones get their own codes for the Staff Desk. */
+function mismatchCode(m: TriageMismatch): string {
+  if (m === 'TOKEN_REQUIRED') return 'TRIAGE_TOKEN_REQUIRED';
+  if (m === 'TOKEN_EXPIRED') return 'TRIAGE_EXPIRED';
+  return 'TRIAGE_MISMATCH';
+}
+
+/**
+ * Verifies the client's triageResult and returns the one to store: server-built reasons
+ * without the LLM, the signed preview result with it (Prompt 9).
+ */
+async function checkTriage(
+  body: {
+    patient: { age: number };
+    triageInput: RegisterBody['triageInput'];
+    triageResult: RegisterBody['triageResult'];
+    previewToken?: string | undefined;
+  },
+  now: Date,
+): Promise<RegisterBody['triageResult']> {
   if (body.triageInput.age !== body.patient.age) {
     throw new HttpError(400, 'TRIAGE_MISMATCH', 'triageInput.age must equal patient.age');
   }
-  const v = await verifyTriageResult(body.triageInput, body.triageResult);
-  if (!v.ok) throw new HttpError(400, 'TRIAGE_MISMATCH', MISMATCH_MESSAGES[v.mismatch]);
+  const v = await verifyTriageResult(body.triageInput, body.triageResult, {
+    previewToken: body.previewToken,
+    now,
+  });
+  if (!v.ok) throw new HttpError(400, mismatchCode(v.mismatch), MISMATCH_MESSAGES[v.mismatch]);
   return v.result;
 }
 
@@ -111,7 +137,7 @@ export async function registerPatientVisit(
   ctx: TransitionCtx,
   body: RegisterBody,
 ): Promise<{ visit: LeanVisit; slip: Slip }> {
-  const triageResult = await checkTriage(body);
+  const triageResult = await checkTriage(body, ctx.now);
   const patient = await findOrCreatePatient(body.patient);
   const date = istDate(ctx.now);
   const s = await getSettings();
@@ -157,7 +183,7 @@ export async function registerEmergency(
   ctx: TransitionCtx,
   body: EmergencyBody,
 ): Promise<LeanVisit> {
-  const triageResult = await checkTriage(body);
+  const triageResult = await checkTriage(body, ctx.now);
   const patient = await findOrCreatePatient(body.patient);
   return redirectToEmergency(ctx, {
     patientId: patient._id,

@@ -19,7 +19,8 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'npm run dev -w server',
+      // LLM_MODE=off: deterministic triage, no Ollama (Prompt 9). global-setup checks it.
+      command: 'LLM_MODE=off npm run dev -w server',
       cwd: '..',
       url: 'http://localhost:4000/api/health',
       reuseExistingServer: true,

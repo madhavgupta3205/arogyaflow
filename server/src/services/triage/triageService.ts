@@ -1,5 +1,6 @@
-// PRD §8.4 pipeline. The LLM step is injectable; the default stub returns SKIPPED
-// (Prompt 9 plugs in Ollama). The LLM can add symptoms and red flags but never sets the band.
+// PRD §8.4 pipeline. The LLM step is injectable (`llm.ts` builds the Ollama one; without
+// an extractor the step is SKIPPED). The LLM can add symptoms, signals and red flags but
+// never sets the band.
 import { performance } from 'node:perf_hooks';
 import { getSettings } from '../../models/Settings.js';
 import { computeConfidence } from './confidence.js';
@@ -10,27 +11,31 @@ import { llmExtractionSchema } from './schema.js';
 import {
   CHIP_KEYS,
   RED_FLAG_KEYS,
+  SIGNAL_KEYS,
   type ChipKey,
   type LlmExtractor,
   type LlmOutcome,
   type RedFlagKey,
+  type SignalKey,
   type TriageFacts,
   type TriageInput,
   type TriageResult,
 } from './types.js';
 
-/** Stub LLM step until Prompt 9. */
+/** An extractor that always skips (used where no LLM is wanted). */
 export const skippedLlm: LlmExtractor = () => Promise.resolve({ status: 'SKIPPED' });
 
 const isChip = (s: string): s is ChipKey => (CHIP_KEYS as readonly string[]).includes(s);
 const isRedFlag = (s: string): s is RedFlagKey => (RED_FLAG_KEYS as readonly string[]).includes(s);
+const isSignal = (s: string): s is SignalKey => (SIGNAL_KEYS as readonly string[]).includes(s);
 
 const LLM_TIMEOUT = Symbol('llm-timeout');
 
 /**
  * §8.4 steps 2–3 / §8.10: the extractor races `timeoutMs`; a throw, a timeout or an
  * OK result that fails the §8.7 schema all become FAILED. Never throws, never waits
- * longer than `timeoutMs`.
+ * longer than `timeoutMs`. On timeout the extractor's `signal` is aborted, so the
+ * HTTP request to Ollama is cancelled rather than left running.
  */
 async function safeExtract(
   extract: LlmExtractor,
@@ -38,13 +43,17 @@ async function safeExtract(
   timeoutMs: number,
 ): Promise<LlmOutcome> {
   let timer: NodeJS.Timeout | undefined;
+  const abort = new AbortController();
   const timeout = new Promise<typeof LLM_TIMEOUT>((resolve) => {
-    timer = setTimeout(() => resolve(LLM_TIMEOUT), timeoutMs);
+    timer = setTimeout(() => {
+      abort.abort(new Error(`timeout after ${timeoutMs} ms`));
+      resolve(LLM_TIMEOUT);
+    }, timeoutMs);
   });
   try {
     const out = await Promise.race([
       // Wrapped so a synchronous throw is caught too.
-      Promise.resolve().then(() => extract(text)),
+      Promise.resolve().then(() => extract(text, { signal: abort.signal })),
       timeout,
     ]);
     if (out === LLM_TIMEOUT)
@@ -63,7 +72,8 @@ async function safeExtract(
 }
 
 export interface RunTriageDeps {
-  llmExtract?: LlmExtractor;
+  /** The §8.7 step; `undefined` → SKIPPED (LLM_MODE=off, or tests). */
+  llmExtract?: LlmExtractor | undefined;
   /** Overrides Settings `llmTimeoutMs` (§18); read from Settings when a real extractor is used. */
   llmTimeoutMs?: number;
 }
@@ -84,14 +94,17 @@ export async function runTriage(
     const timeoutMs = deps.llmTimeoutMs ?? (await getSettings()).llmTimeoutMs;
     llm = await safeExtract(deps.llmExtract, freeText, timeoutMs);
   }
+  // Chip keys are symptoms; §8.5 signal keys (e.g. SWEATING, the §8.7 example) complete
+  // compound red flags like keyword signals do; anything else is dropped.
   const llmSymptoms = llm.status === 'OK' ? llm.data.symptoms.filter(isChip) : [];
+  const llmSignals = llm.status === 'OK' ? llm.data.symptoms.filter(isSignal) : [];
   const llmRedFlags = llm.status === 'OK' ? llm.data.red_flags.filter(isRedFlag) : [];
 
   // 4. merge
   const symptomSet = new Set<ChipKey>([...input.chips, ...kw.keywordSymptoms, ...llmSymptoms]);
   const facts: TriageFacts = {
     symptoms: symptomSet,
-    signals: new Set(kw.signals),
+    signals: new Set<SignalKey>([...kw.signals, ...llmSignals]),
     directRedFlags: new Set(kw.keywordRedFlags),
     age: input.age,
     duration: input.duration,

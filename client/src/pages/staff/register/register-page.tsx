@@ -35,6 +35,7 @@ import { EmergencyHandoffPanel } from './emergency-handoff-panel';
 import { RegisterForm } from './register-form';
 import { TriageResultPanel } from './triage-result-panel';
 import { publicBaseUrl } from '@/lib/public-url';
+import { initialBandFor, splitPreview, triageRerunReason } from '@/lib/triage-result';
 
 // §11.2a Register: phone lookup → form (§8.2) → Run triage → result card (§8.9) →
 // Confirm → token + slip (§12.3) → form resets for the next patient.
@@ -70,8 +71,14 @@ export default function RegisterPage() {
 
   const [result, setResult] = React.useState<TriageResult | null>(null);
   const [resultKey, setResultKey] = React.useState<string | null>(null);
+  // Prompt 9: the preview's signed token, sent back with the result on Confirm.
+  const [previewToken, setPreviewToken] = React.useState<string | null>(null);
+  // The server refused the result (expired or no longer valid): run triage again.
+  const [rerun, setRerun] = React.useState<'EXPIRED' | 'INVALID' | null>(null);
   const [keptReason, setKeptReason] = React.useState<string | null>(null);
-  const [finalBand, setFinalBand] = React.useState<Band>('ROUTINE');
+  // §8.8: null = nothing preselected (LOW confidence); staff must choose.
+  const [finalBand, setFinalBand] = React.useState<Band | null>(null);
+  const [bandError, setBandError] = React.useState<string | undefined>();
   const [reason, setReason] = React.useState<ReasonValue>(EMPTY_REASON);
   const [reasonError, setReasonError] = React.useState<string | undefined>();
   const [issued, setIssued] = React.useState<Issued | null>(null);
@@ -111,7 +118,13 @@ export default function RegisterPage() {
   const duplicate = findDuplicate(lookupData, form.dept, form.name);
   const errors = validateRegisterForm(form);
   const currentKey = triageKey(form);
-  const stale = result !== null && resultKey !== currentKey;
+  const stale = result !== null && (resultKey !== currentKey || rerun !== null);
+  const staleMessage =
+    rerun === 'EXPIRED'
+      ? t('staff.register.result.expired')
+      : rerun === 'INVALID'
+        ? t('staff.register.result.invalid')
+        : t('staff.register.staleResult');
 
   const deptName = React.useCallback(
     (d: DeptCode) => departments.data?.find((x) => x.code === d)?.name ?? t(`domain.dept.${d}`),
@@ -134,7 +147,11 @@ export default function RegisterPage() {
     setShowErrors(false);
     setResult(null);
     setResultKey(null);
+    setPreviewToken(null);
+    setRerun(null);
     setKeptReason(null);
+    setFinalBand(null);
+    setBandError(undefined);
     setReason(EMPTY_REASON);
     setReasonError(undefined);
     setSubmitError(null);
@@ -164,11 +181,16 @@ export default function RegisterPage() {
     setSubmitError(null);
     const key = currentKey;
     preview.mutate(toTriageInput(form), {
-      onSuccess: (r) => {
+      onSuccess: (p) => {
+        const { result: r, previewToken: token } = splitPreview(p);
         setResult(r);
         setResultKey(key);
+        setPreviewToken(token);
+        setRerun(null);
+        setSubmitError(null);
         setKeptReason(null);
-        setFinalBand(r.suggestedBand);
+        setFinalBand(initialBandFor(r));
+        setBandError(undefined);
         setReason(EMPTY_REASON);
         setReasonError(undefined);
         focusResult(r);
@@ -185,8 +207,24 @@ export default function RegisterPage() {
     };
   }
 
+  /** A refusal that means "run triage again" marks the result stale; true if handled. */
+  function handleRerun(err: unknown): boolean {
+    const why = triageRerunReason(err instanceof ApiError ? err.code : undefined);
+    if (!why) return false;
+    setRerun(why);
+    setSubmitError(null);
+    return true;
+  }
+
   function confirm() {
     if (!result || stale) return;
+    if (finalBand === null) {
+      setBandError(t('staff.register.result.chooseBand'));
+      window.requestAnimationFrame(() =>
+        resultRef.current?.querySelector<HTMLButtonElement>('[role="radio"]')?.focus(),
+      );
+      return;
+    }
     let changeReason: string | undefined;
     if (finalBand !== result.suggestedBand) {
       const r = buildChangeReason(reason, {
@@ -210,6 +248,7 @@ export default function RegisterPage() {
       finalBand,
       ...(changeReason ? { changeReason } : {}),
       ...(keptReason ? { redFlagOverrideReason: keptReason } : {}),
+      ...(previewToken ? { previewToken } : {}),
     };
     register.mutate(body, {
       onSuccess: (r) => {
@@ -219,6 +258,7 @@ export default function RegisterPage() {
         window.requestAnimationFrame(() => printRef.current?.focus());
       },
       onError: (err) => {
+        if (handleRerun(err)) return;
         if (err instanceof ApiError && err.code === 'DUPLICATE_VISIT') {
           setSubmitError(
             t('staff.register.duplicateTitle', { token: String(err.details?.token ?? '—') }),
@@ -239,6 +279,7 @@ export default function RegisterPage() {
         deptCode: form.dept as DeptCode,
         triageInput: toTriageInput(form),
         triageResult: result,
+        ...(previewToken ? { previewToken } : {}),
       },
       {
         onSuccess: () => {
@@ -247,8 +288,10 @@ export default function RegisterPage() {
           setIssued(null);
           window.requestAnimationFrame(() => phoneRef.current?.focus());
         },
-        onError: (err) =>
-          setSubmitError(`${t('staff.register.emergencyFailed')} ${errorMessage(err)}`),
+        onError: (err) => {
+          if (handleRerun(err)) return;
+          setSubmitError(`${t('staff.register.emergencyFailed')} ${errorMessage(err)}`);
+        },
       },
     );
   }
@@ -275,10 +318,12 @@ export default function RegisterPage() {
       <TriageResultPanel
         result={result}
         stale={stale}
+        staleMessage={staleMessage}
         keptReason={keptReason}
         onKeep={(r) => {
           setKeptReason(r);
           setFinalBand('URGENT'); // §8.9: band defaults to URGENT
+          setBandError(undefined);
           window.requestAnimationFrame(() => confirmRef.current?.focus());
         }}
         onUndoKeep={() => setKeptReason(null)}
@@ -286,8 +331,10 @@ export default function RegisterPage() {
         finalBand={finalBand}
         onBand={(b) => {
           setFinalBand(b);
+          setBandError(undefined);
           setReasonError(undefined);
         }}
+        bandError={bandError}
         reason={reason}
         onReason={(v) => {
           setReason(v);

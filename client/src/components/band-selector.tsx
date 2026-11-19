@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils';
 
 // §8.9 band selector: three buttons as a radio group (arrow keys move, Space/Enter picks).
 // The selected band takes its chip colours; the suggested band is marked in text.
+// `value` null = nothing chosen yet (§8.8 LOW confidence): the first band takes the Tab stop.
 
 const SELECTED: Record<Band, string> = {
   URGENT: 'border-band-urgent-fg bg-band-urgent-bg text-band-urgent-fg',
@@ -13,7 +14,7 @@ const SELECTED: Record<Band, string> = {
 };
 
 interface BandSelectorProps {
-  value: Band;
+  value: Band | null;
   onChange: (band: Band) => void;
   suggested?: Band | undefined;
   disabled?: boolean;
@@ -21,10 +22,17 @@ interface BandSelectorProps {
   label: string;
   id?: string;
   className?: string;
+  /** Marks the group invalid (e.g. Confirm with no band chosen). */
+  invalid?: boolean;
+  /** id of the error text under the group. */
+  describedBy?: string | undefined;
 }
 
 export const BandSelector = React.forwardRef<HTMLDivElement, BandSelectorProps>(
-  function BandSelector({ value, onChange, suggested, disabled, label, id, className }, ref) {
+  function BandSelector(
+    { value, onChange, suggested, disabled, label, id, className, invalid, describedBy },
+    ref,
+  ) {
     const refs = React.useRef<(HTMLButtonElement | null)[]>([]);
     const move = (from: number, delta: number) => {
       const next = (from + delta + BANDS.length) % BANDS.length;
@@ -37,6 +45,8 @@ export const BandSelector = React.forwardRef<HTMLDivElement, BandSelectorProps>(
         id={id}
         role="radiogroup"
         aria-label={label}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         className={cn('grid grid-cols-3 gap-2', className)}
       >
         {BANDS.map((b, i) => {
@@ -50,7 +60,7 @@ export const BandSelector = React.forwardRef<HTMLDivElement, BandSelectorProps>(
               type="button"
               role="radio"
               aria-checked={checked}
-              tabIndex={checked ? 0 : -1}
+              tabIndex={checked || (value === null && i === 0) ? 0 : -1}
               disabled={disabled}
               data-band={b}
               onClick={() => onChange(b)}

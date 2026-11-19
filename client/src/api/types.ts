@@ -71,6 +71,12 @@ export interface TriageResult extends TriageInputBody {
   ms: number;
 }
 
+/** POST /triage/preview: the result plus the server's signed token (Prompt 9). */
+export interface TriagePreview extends TriageResult {
+  previewToken: string;
+  previewExpiresAt: string;
+}
+
 export interface PatientInfo {
   name: string;
   age: number;
@@ -290,6 +296,8 @@ export interface RegisterBody {
   finalBand: Band;
   changeReason?: string;
   redFlagOverrideReason?: string;
+  /** The preview's signed token; the server requires it when llmStatus is OK. */
+  previewToken?: string;
 }
 
 // ---- §17.9 public routes (no auth; no personal data) ----

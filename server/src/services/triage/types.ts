@@ -99,7 +99,7 @@ export interface TriageFacts {
   severity: Severity;
 }
 
-/** What the LLM step (§8.7, Prompt 9) will return; `band` is never read. */
+/** The §8.7 LLM output after zod validation; there is no `band` field (§8.4). */
 export interface LlmExtraction {
   symptoms: string[];
   duration_days: number | null;
@@ -114,7 +114,12 @@ export type LlmOutcome =
   | { status: 'FAILED'; raw?: unknown }
   | { status: 'SKIPPED' };
 
-export type LlmExtractor = (freeText: string) => Promise<LlmOutcome>;
+export interface LlmExtractOptions {
+  /** Aborted when `llmTimeoutMs` runs out, so a slow request is cancelled (§8.10). */
+  signal?: AbortSignal;
+}
+
+export type LlmExtractor = (freeText: string, opts?: LlmExtractOptions) => Promise<LlmOutcome>;
 
 /** Suggestion returned to the Staff Desk; matches the Visit triage subdoc (§16, §8.9). */
 export interface TriageResult {

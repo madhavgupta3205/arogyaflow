@@ -65,12 +65,16 @@ export async function register(
     duration: '1–3 days',
     severity: p.severity ?? 'Moderate',
   };
-  const triageResult = await apiPost<{ suggestedBand: string }>(
-    request,
-    staff,
-    '/triage/preview',
-    triageInput,
-  );
+  const {
+    previewToken,
+    previewExpiresAt: _exp,
+    ...triageResult
+  } = await apiPost<{
+    suggestedBand: string;
+    previewToken: string;
+    previewExpiresAt: string;
+  }>(request, staff, '/triage/preview', triageInput);
+  void _exp;
   return apiPost<RegisteredVisit>(request, staff, '/visits', {
     patient: { name: p.name, age: p.age, gender: p.gender, phone: p.phone },
     deptCode: p.deptCode ?? 'M',
@@ -78,6 +82,7 @@ export async function register(
     triageInput,
     triageResult,
     finalBand: triageResult.suggestedBand,
+    previewToken,
   });
 }
 

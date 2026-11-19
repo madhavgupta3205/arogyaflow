@@ -17,7 +17,8 @@
     "test": "npm test -w server && npm test -w client",
     "lint": "eslint .",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "bench:triage": "tsx eval/triage_eval/benchmark.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

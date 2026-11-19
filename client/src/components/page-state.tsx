@@ -72,14 +72,17 @@ export function Notice({
   title,
   children,
   className,
+  'data-testid': testId,
 }: {
   tone?: 'warning' | 'info' | 'error';
   title?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
+  'data-testid'?: string;
 }) {
   return (
     <div
+      data-testid={testId}
       role={tone === 'error' ? 'alert' : 'status'}
       className={cn(
         'rounded-md border px-3 py-2 text-base',

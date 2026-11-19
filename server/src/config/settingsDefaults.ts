@@ -16,7 +16,7 @@ export const SETTINGS_DEFAULTS = {
   opdOpenTime: '09:00',
   opdCloseTime: '16:00',
   registrationCloseTime: '13:00',
-  llmModel: 'qwen2.5:3b', // placeholder until the triage benchmark (Prompt 9)
+  llmModel: 'llama3.2:3b', // Prompt 9 benchmark (eval/triage_eval/results/REPORT.md)
   llmTimeoutMs: 6000,
   fusionServiceUrl: 'http://localhost:8001',
   fusionTimeoutMs: 60000,

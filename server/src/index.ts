@@ -7,6 +7,8 @@ import { env } from './config/env.js';
 import { getSettings } from './models/Settings.js';
 import { ensureTodayRoster } from './seed/roster.js';
 import { startHousekeeping } from './services/housekeeping/index.js';
+import { startLlmWarmUp } from './services/triage/llm.js';
+import { warmUpKeywords } from './services/triage/keywords.js';
 import { attachSocketServer } from './socket/server.js';
 
 await connectDb();
@@ -22,6 +24,11 @@ attachSocketServer(httpServer);
 
 // PRD §18: every 60 s (T7, T13, reservations, T16); the first tick runs now (E29 catch-up).
 startHousekeeping();
+
+// PRD §8.10: compile the keyword regexes now (the first use costs ~0.7 s), and §8.7: load
+// the triage model in the background; registration never waits for it.
+console.log(`Triage keywords ready (${warmUpKeywords()} ms)`);
+startLlmWarmUp();
 
 // Listen on every interface so phones on the same Wi-Fi can reach the demo (the
 // client's Vite proxy forwards /api and /socket.io here).
