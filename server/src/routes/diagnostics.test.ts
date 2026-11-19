@@ -104,3 +104,53 @@ describe('GET /tests/completed-today', () => {
     expect((await get('/tests/completed-today', h.tokens.tech)).body.items).toEqual([]);
   });
 });
+
+// §16 addition (Prompt 8 review): each TestOrder keeps the visit's token from when it
+// was ordered, so a review check-in (T12, new review token) doesn't relabel old orders.
+describe('TestOrder.token', () => {
+  it('keeps the original token after the review check-in; T15 orders get the review token', async () => {
+    const a = await orderTests('9811100001', 'Asha Rani', ['CBC', 'XRAY']);
+    const visitId = (await TestOrder.findById(a.CBC).lean())!.visitId.toString();
+    expect((await TestOrder.findById(a.CBC).lean())!.token).toBe('M-001');
+    expect((await upload(a.CBC!, PDF, 'cbc.pdf')).status).toBe(200);
+    expect((await upload(a.XRAY!, PNG, 'xray.png')).status).toBe(200);
+
+    const ci = await post(`/visits/${visitId}/check-in`, h.tokens.staff);
+    expect(ci.status).toBe(200);
+    expect(ci.body.visit).toMatchObject({ lane: 'REVIEW', reviewToken: 'MR-001' });
+
+    const done = (await get('/tests/completed-today', h.tokens.tech)).body.items as Row[];
+    expect(done.map((i) => `${i.testKey} ${String(i.token)}`).sort()).toEqual([
+      'CBC M-001',
+      'XRAY M-001',
+    ]);
+
+    // T15: the review orders a new test; it carries the review token.
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${visitId}/start`, h.tokens.m1);
+    const t15 = await post(`/visits/${visitId}/order-tests`, h.tokens.m1, {
+      tests: [{ testKey: 'KFT' }],
+    });
+    expect(t15.status).toBe(200);
+    const work = (await get('/tests/worklist', h.tokens.tech)).body.items as Row[];
+    expect(work.map((i) => [i.testKey, i.token])).toEqual([['KFT', 'MR-001']]);
+    const after = (await get('/tests/completed-today', h.tokens.tech)).body.items as Row[];
+    expect(after.map((i) => i.token)).toEqual(['M-001', 'M-001']);
+  });
+});
+
+describe('POST /tests/:id/complete and /cancel (§4.2: TECHNICIAN only)', () => {
+  it('returns 403 for DOCTOR and STAFF and leaves the order open', async () => {
+    const a = await orderTests('9811100001', 'Asha Rani', ['CBC']);
+    for (const token of [h.tokens.m1, h.tokens.staff]) {
+      const complete = await request(app)
+        .post(`/api/tests/${a.CBC}/complete`)
+        .set(auth(token))
+        .attach('files', PDF, 'cbc.pdf');
+      expect(complete.status).toBe(403);
+      const cancel = await post(`/tests/${a.CBC}/cancel`, token, { reason: 'Not needed' });
+      expect(cancel.status).toBe(403);
+    }
+    expect((await TestOrder.findById(a.CBC).lean())!.status).toBe('ORDERED');
+  });
+});

@@ -52,7 +52,7 @@ export async function loadCompletedToday(q: z.infer<typeof completedTodayQuerySc
       {
         orderId: o._id.toString(),
         visitId: v._id.toString(),
-        token: v.lane === 'REVIEW' ? (v.reviewToken ?? v.token) : v.token,
+        token: o.token,
         patient: p ? { name: p.name, age: p.age } : null,
         testKey: o.testKey,
         testName: cat?.name ?? o.testKey,

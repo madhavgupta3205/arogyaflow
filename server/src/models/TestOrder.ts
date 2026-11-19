@@ -16,6 +16,8 @@ const testOrderSchema = new Schema({
   testKey: { type: String, required: true },
   category: { type: String, enum: TEST_CATEGORIES, required: true },
   locationCode: { type: String, required: true },
+  /** §16 addition (Prompt 8 review): the visit's token when the test was ordered (T9/T15). */
+  token: { type: String, required: true },
   status: { type: String, enum: TEST_ORDER_STATUSES, required: true, default: 'ORDERED' },
   orderedBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   orderedAt: { type: Date, required: true },

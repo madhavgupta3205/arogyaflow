@@ -5,7 +5,9 @@ import { isUnauthorized, LIVE_LIST, LIVE_SEARCH, SESSION_RETRY_MS } from '@/lib/
 import { qk } from '@/lib/socket-invalidation';
 import { clockOffsetMs } from '@/lib/tv';
 import type { TriageInputBody } from '@/lib/registration';
-import { ApiError, apiFetch } from './client';
+import { toast } from '@/components/ui/toast';
+import { useStaffT } from '@/i18n/use-staff-t';
+import { ApiError, apiFetch, errorMessage } from './client';
 import type {
   CatalogueTest,
   CompletedTodayItem,
@@ -437,10 +439,54 @@ function useInvalidateDiagnostics() {
   return () => qc.invalidateQueries({ queryKey: qk.diagnostics });
 }
 
-export function useCompleteOrder() {
+/** Shown in the toasts: "{test} for {token} …". */
+type OrderLabel = { orderId: string; testName: string; token: string };
+
+/** Mutation key of both drawer actions; the drawer stays open while one is running. */
+export const ORDER_ACTION_KEY = ['test-order-action'] as const;
+
+const STALE_ORDER = new Set(['ORDER_NOT_OPEN', 'VISIT_NOT_OPEN', 'NOT_FOUND']);
+
+/** The order was closed or removed meanwhile (cancelled elsewhere, visit closed). */
+export function isStaleOrderError(err: unknown): boolean {
+  return err instanceof ApiError && STALE_ORDER.has(err.code);
+}
+
+/**
+ * Feedback lives in the hook, not the drawer, so the toast still shows if the drawer
+ * has gone by the time the request settles. Errors also stay on the mutation for the
+ * drawer's inline notice.
+ */
+function useOrderActionFeedback(kind: 'complete' | 'cancel') {
+  const t = useStaffT();
   const invalidate = useInvalidateDiagnostics();
+  return {
+    onSuccess: (_: unknown, v: OrderLabel) => {
+      const names = { test: v.testName, token: v.token };
+      toast(
+        kind === 'complete'
+          ? { title: t('diagnostics.drawer.completed', names), tone: 'success' }
+          : { title: t('diagnostics.drawer.cancelled', names), tone: 'neutral' },
+      );
+    },
+    onError: (err: unknown, v: OrderLabel) => {
+      const names = { test: v.testName, token: v.token };
+      toast({
+        title: t(`diagnostics.drawer.${kind}Failed`, names),
+        description: isStaleOrderError(err)
+          ? t('diagnostics.drawer.staleOrder')
+          : errorMessage(err),
+        tone: 'error',
+      });
+    },
+    onSettled: invalidate,
+  };
+}
+
+export function useCompleteOrder() {
   return useMutation({
-    mutationFn: (v: { orderId: string; files: File[]; resultNote?: string }) => {
+    mutationKey: ORDER_ACTION_KEY,
+    mutationFn: (v: OrderLabel & { files: File[]; resultNote?: string }) => {
       const form = new FormData();
       for (const f of v.files) form.append('files', f, f.name);
       const note = v.resultNote?.trim();
@@ -450,18 +496,18 @@ export function useCompleteOrder() {
         body: form,
       });
     },
-    onSettled: invalidate,
+    ...useOrderActionFeedback('complete'),
   });
 }
 
 export function useCancelOrder() {
-  const invalidate = useInvalidateDiagnostics();
   return useMutation({
-    mutationFn: (v: { orderId: string; reason: string }) =>
+    mutationKey: ORDER_ACTION_KEY,
+    mutationFn: (v: OrderLabel & { reason: string }) =>
       apiFetch<{ order: TestOrder }>(`/tests/${v.orderId}/cancel`, {
         method: 'POST',
         body: { reason: v.reason.trim() },
       }),
-    onSettled: invalidate,
+    ...useOrderActionFeedback('cancel'),
   });
 }

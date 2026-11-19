@@ -158,6 +158,15 @@ describe('seedDatabase', () => {
     }
   });
 
+  it('every test order carries its visit’s token from when it was ordered (§16 addition)', async () => {
+    const orders = await TestOrder.find().lean();
+    const visits = await Visit.find({ _id: { $in: orders.map((o) => o.visitId) } }).lean();
+    const byId = new Map(visits.map((v) => [v._id.toString(), v]));
+    expect(orders.length).toBeGreaterThan(0);
+    // Seeded orders are all placed at the NEW-lane consult (T9).
+    for (const o of orders) expect(o.token).toBe(byId.get(o.visitId.toString())!.token);
+  });
+
   it('FOLLOW_UP tag only within the 60-day lookback in the same dept', async () => {
     const ram = await Patient.findOne({ name: 'Ram Prasad' }).lean(); // visits 150, 52, 12 days ago (M)
     const v = await Visit.find({ patientId: ram!._id }).sort({ date: 1 }).lean();

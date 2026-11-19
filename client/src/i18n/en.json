@@ -846,7 +846,9 @@
       "cancelBack": "Keep test",
       "cancelling": "Cancelling…",
       "cancelled": "{{test}} for {{token}} cancelled",
-      "staleOrder": "This test is no longer open. The worklist has been refreshed."
+      "staleOrder": "This test is no longer open. The worklist has been refreshed.",
+      "completeFailed": "Couldn't mark {{test}} for {{token}} completed",
+      "cancelFailed": "Couldn't cancel {{test}} for {{token}}"
     },
     "upload": {
       "label": "Result files",

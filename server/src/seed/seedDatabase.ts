@@ -157,6 +157,7 @@ function buildVisit(ctx: Ctx, a: ConsultArgs): Record<string, unknown> {
       testKey: t.key,
       category: cat.category,
       locationCode: cat.location,
+      token: visit.token,
       status: t.pending ? 'ORDERED' : 'COMPLETED',
       orderedBy: a.doctor.userId,
       orderedAt: consultEndAt,

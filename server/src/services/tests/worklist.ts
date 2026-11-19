@@ -51,7 +51,7 @@ export async function loadWorklist(q: z.infer<typeof worklistQuerySchema>, now: 
         {
           orderId: o._id.toString(),
           visitId: v._id.toString(),
-          token: v.lane === 'REVIEW' ? (v.reviewToken ?? v.token) : v.token,
+          token: o.token,
           band: v.band,
           patient: p ? { name: p.name, age: p.age, gender: p.gender } : null,
           testKey: o.testKey,

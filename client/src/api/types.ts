@@ -261,6 +261,8 @@ export interface TestOrder {
   testKey: string;
   category: 'LAB' | 'RADIOLOGY';
   status: TestOrderStatus;
+  /** §16 addition (Prompt 8 review): the visit's token when the test was ordered. */
+  token: string;
   locationCode: string;
   orderedAt: string;
   note?: string;

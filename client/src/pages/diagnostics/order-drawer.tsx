@@ -1,7 +1,13 @@
 import * as React from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { useCancelOrder, useCompleteOrder, useRooms } from '@/api/queries';
-import { ApiError, errorMessage } from '@/api/client';
+import { useIsMutating } from '@tanstack/react-query';
+import {
+  isStaleOrderError,
+  ORDER_ACTION_KEY,
+  useCancelOrder,
+  useCompleteOrder,
+  useRooms,
+} from '@/api/queries';
+import { errorMessage } from '@/api/client';
 import type { WorklistItem } from '@/api/types';
 import { BandChip } from '@/components/chips';
 import { FileDropZone } from '@/components/file-drop-zone';
@@ -18,18 +24,16 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { toast } from '@/components/ui/toast';
 import { useStaffT } from '@/i18n/use-staff-t';
 import { formatOrderedAt } from '@/lib/diagnostics';
 import { minutesBetween } from '@/lib/format';
-import { qk } from '@/lib/socket-invalidation';
 import { waitingText } from './waiting-text';
 
 // §11.4 order detail drawer: patient, test, ordering doctor, note; §9.5 upload (1–5
 // files) + optional result note → Mark completed; or Cancel with a required reason
 // (§9.3, E17). Server errors (E23 backstop, a test closed meanwhile) show in the drawer.
-
-const STALE = new Set(['ORDER_NOT_OPEN', 'VISIT_NOT_OPEN', 'NOT_FOUND']);
+// While an upload or cancel runs the drawer can't be closed (Esc, outside click and the
+// X are blocked); the success/error toasts come from the hooks, so they show either way.
 
 export function OrderDrawer({
   item,
@@ -46,12 +50,26 @@ export function OrderDrawer({
   // Keep the last order rendered while the sheet fades out.
   const [shown, setShown] = React.useState(item);
   if (item && item !== shown) setShown(item);
+  const busy = useIsMutating({ mutationKey: ORDER_ACTION_KEY }) > 0;
+  const block = (e: Event) => {
+    if (busy) e.preventDefault();
+  };
 
   return (
-    <Sheet open={item !== null} onOpenChange={(open) => (open ? null : onClose())}>
+    <Sheet
+      open={item !== null}
+      onOpenChange={(open) => {
+        if (open || busy) return;
+        onClose();
+      }}
+    >
       {shown ? (
         <SheetContent
           data-testid="order-drawer"
+          aria-busy={busy}
+          closeDisabled={busy}
+          onEscapeKeyDown={block}
+          onInteractOutside={block}
           onCloseAutoFocus={(e) => {
             const el = returnFocusTo();
             if (el?.isConnected) {
@@ -79,7 +97,6 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 
 function DrawerForm({ item, now, onDone }: { item: WorklistItem; now: Date; onDone: () => void }) {
   const t = useStaffT();
-  const qc = useQueryClient();
   const rooms = useRooms();
   const complete = useCompleteOrder();
   const cancel = useCancelOrder();
@@ -87,53 +104,31 @@ function DrawerForm({ item, now, onDone }: { item: WorklistItem; now: Date; onDo
   const [resultNote, setResultNote] = React.useState('');
   const [cancelling, setCancelling] = React.useState(false);
   const [reason, setReason] = React.useState('');
-  const [serverError, setServerError] = React.useState<string | null>(null);
   const busy = complete.isPending || cancel.isPending;
   const room = rooms.data?.find((r) => r.code === item.locationCode);
-  const names = { test: item.testName, token: item.token };
-
-  const onError = (err: unknown) => {
-    if (err instanceof ApiError && STALE.has(err.code)) {
-      setServerError(t('diagnostics.drawer.staleOrder'));
-      void qc.invalidateQueries({ queryKey: qk.diagnostics });
-    } else {
-      setServerError(errorMessage(err));
-    }
+  const label = { orderId: item.orderId, testName: item.testName, token: item.token };
+  // The last failed action's error, shown inline; cleared when the user changes course.
+  const failed = cancelling ? cancel.error : complete.error;
+  const serverError = failed
+    ? isStaleOrderError(failed)
+      ? t('diagnostics.drawer.staleOrder')
+      : errorMessage(failed)
+    : null;
+  const clearErrors = () => {
+    complete.reset();
+    cancel.reset();
   };
 
-  const submitComplete = () => {
-    setServerError(null);
-    complete.mutate(
-      { orderId: item.orderId, files, resultNote },
-      {
-        onSuccess: () => {
-          toast({ title: t('diagnostics.drawer.completed', names), tone: 'success' });
-          onDone();
-        },
-        onError,
-      },
-    );
-  };
-
-  const submitCancel = () => {
-    setServerError(null);
-    cancel.mutate(
-      { orderId: item.orderId, reason },
-      {
-        onSuccess: () => {
-          toast({ title: t('diagnostics.drawer.cancelled', names), tone: 'neutral' });
-          onDone();
-        },
-        onError,
-      },
-    );
-  };
+  // Toasts and invalidation are in the hooks; the drawer only closes on success.
+  const submitComplete = () =>
+    complete.mutate({ ...label, files, resultNote }, { onSuccess: onDone });
+  const submitCancel = () => cancel.mutate({ ...label, reason }, { onSuccess: onDone });
 
   return (
     <>
       <SheetHeader>
         <SheetTitle className="flex items-center gap-2">
-          <span>{t('diagnostics.drawer.title', names)}</span>
+          <span>{t('diagnostics.drawer.title', { test: item.testName, token: item.token })}</span>
           <BandChip band={item.band} />
         </SheetTitle>
         <SheetDescription>{t('diagnostics.drawer.description')}</SheetDescription>
@@ -199,7 +194,7 @@ function DrawerForm({ item, now, onDone }: { item: WorklistItem; now: Date; onDo
               category={item.category}
               files={files}
               onFilesChange={(f) => {
-                setServerError(null);
+                clearErrors();
                 setFiles(f);
               }}
               disabled={busy}
@@ -241,7 +236,7 @@ function DrawerForm({ item, now, onDone }: { item: WorklistItem; now: Date; onDo
               onClick={() => {
                 setCancelling(false);
                 setReason('');
-                setServerError(null);
+                clearErrors();
               }}
             >
               {t('diagnostics.drawer.cancelBack')}
@@ -260,7 +255,7 @@ function DrawerForm({ item, now, onDone }: { item: WorklistItem; now: Date; onDo
               disabled={busy}
               onClick={() => {
                 setCancelling(true);
-                setServerError(null);
+                clearErrors();
               }}
             >
               {t('diagnostics.drawer.cancelOpen')}

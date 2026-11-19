@@ -93,6 +93,12 @@
     - `e2e/diagnostics.spec.ts`: Doctor View orders for routine, urgent and priority patients; live rows in §9.4 order; filter and search; E23 (.docx, 10 MB + 1 byte, a PDF for an X-ray); a PDF by a real drop; E16; "All reports ready"; check-in; the review shows both files; the file route needs auth; E17 cancel → reports ready.
     - `e2e/diagnostics-shots.spec.ts`: empty, error and loading states (forced with `page.route`), plus keyboard focus and Esc.
 
+- **Prompt 8 review fixes (2026-11-19):**
+  1. The order drawer can't close while Mark completed or Cancel test runs: `onOpenChange` returns early, Esc and outside clicks are `preventDefault`ed, and the X is disabled (`SheetContent closeDisabled`). Busy = `useIsMutating(ORDER_ACTION_KEY)`. The success/error toasts and the stale-order refresh live in `useCompleteOrder` / `useCancelOrder`, so they show even if the drawer has gone. The inline error comes from the mutation's `error`.
+  2. `TestOrder.token` (§16 addition below), used by the worklist and "Recently completed today".
+  3. Supertest: DOCTOR and STAFF get 403 on `POST /tests/:id/complete` and `/cancel`, and the order stays ORDERED.
+  - **Tests:** 527 server (3 new), 297 client, 27 e2e (2 extended). Server: the token survives T12 and a T15 order gets the review token (failed before the fix); the seed backfill. E2E: Esc, an overlay click and the X do nothing mid-upload, then the toast (error and success, failed before the fix); after T12 the completed X-ray keeps its first token. New shot `diagnostics-drawer-busy`.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -181,6 +187,8 @@
   - `visit:called` payload: **`roomCode`**.
   - **New `GET /public/rules`** → `{ rules: [{ key, mechanism, en: {title, body}, hi: {title, body} }] }` from Settings; new permission **`viewRules: { PUBLIC: 'all' }`**.
   - §15: the Patient page also joins **`dept:{code}`** (public room), so "ahead" is live.
+- **§16 additions (Prompt 8 review, approved 2026-11-19).**
+  - **`TestOrder.token: string` (required)** — the visit's token when the test was ordered: `token` at T9, `reviewToken ?? token` at T15. The worklist and `GET /tests/completed-today` return it, so a review check-in (T12, new review token) doesn't relabel earlier orders. The seed sets it on every order (all seeded orders are T9). Tested in `routes/diagnostics.test.ts` and `seed/seed.test.ts`.
 - **§17 additions (Prompt 8, approved 2026-11-19).** TECHNICIAN only (`diagnostics` permission):
   - **New `GET /tests/completed-today?category=LAB|RADIOLOGY`** → `{ items: [{ orderId, visitId, token, patient{name,age}, testKey, testName, category, completedAt, completedBy, fileCount, resultNote }] }`. COMPLETED since 00:00 IST, newest first, at most 50. Cancelled orders are not listed (approved). Tested in `routes/diagnostics.test.ts`.
 - Prompt 5b answers:
@@ -258,6 +266,7 @@
 - Diagnostics: no "Fusion started" toast or Fusion ready/failed chip yet (§11.4, E21, E22). Only the labelled slot exists until Prompt 10. Uploads have no progress bar (≤ 10 MB on the LAN is quick).
 - Seeded Kamla Devi's Blood Sugar order (16 Nov) is on the worklist as "3 d 9 h", because her visit is still TESTS_PENDING.
 - A success toast after Mark completed briefly covers the right end of the filter row (top-right toasts, 5 s).
+- A failed Mark completed / Cancel test shows the error twice while the drawer is open: inline and as a toast (the toast stays until dismissed). Esc then dismisses the toast first; a second Esc closes the drawer.
 
 ## Next step
 - Prompt 9 — Ollama LLM triage + benchmark. Diagnostics shots: `npm run e2e -w client -- e2e/diagnostics.spec.ts e2e/diagnostics-shots.spec.ts` (saves `.shots/diagnostics-*`).

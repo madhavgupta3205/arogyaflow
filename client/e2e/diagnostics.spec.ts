@@ -326,6 +326,13 @@ test('Diagnostics Desk: order → worklist → upload → reports ready → revi
     expect(reviewToken).toMatch(/^OR-\d{3}$/);
     await page.close();
 
+    // §16 addition: the completed X-ray keeps the token it was ordered under.
+    await tech.reload();
+    await tech.getByRole('tab', { name: /Radiology/ }).click();
+    const recent = tech.locator('[data-testid="recent-row"][data-test="XRAY"]');
+    await expect(recent.and(tech.locator(`[data-token="${u.token}"]`))).toBeVisible();
+    await expect(recent.and(tech.locator(`[data-token="${reviewToken}"]`))).toHaveCount(0);
+
     await callAndStart(request, doctorToken, doctor, u._id, reviewToken);
     const panel = doctor.getByTestId('review-panel');
     await expect(panel).toBeVisible();

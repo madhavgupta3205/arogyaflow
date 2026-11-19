@@ -110,6 +110,7 @@ export async function orderTests(
       testKey: t.testKey,
       category: t.category,
       locationCode: t.locationCode,
+      token: visit.lane === 'REVIEW' ? (visit.reviewToken ?? visit.token) : visit.token,
       ...(t.note ? { note: t.note } : {}),
       status: 'ORDERED',
       orderedBy: oid(ctx.actor.userId),

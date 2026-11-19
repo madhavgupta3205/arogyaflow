@@ -95,5 +95,57 @@ test('Diagnostics Desk: empty, error and loading states', async ({ browser, requ
     await expect(token).toBeFocused();
   });
 
+  await test.step('the drawer stays open while Mark completed runs; the toast comes after', async () => {
+    let release: (ok: boolean) => void = () => {};
+    await page.route('**/api/tests/*/complete', (r) => {
+      release = (ok) =>
+        void (ok
+          ? r.fulfill({ json: { order: {} } })
+          : r.fulfill({
+              status: 409,
+              json: { error: { code: 'ORDER_NOT_OPEN', message: 'Test is not open' } },
+            }));
+    });
+    const token = page.getByRole('button', { name: 'Open X-ray for O-014' });
+    const drawer = page.getByTestId('order-drawer');
+    const complete = drawer.getByRole('button', { name: 'Mark completed' });
+    const close = drawer.getByRole('button', { name: 'Close' });
+
+    for (const ok of [false, true]) {
+      if (!(await drawer.isVisible())) await token.click();
+      await expect(drawer).toBeVisible();
+      await page.getByTestId('file-input').setInputFiles({
+        name: 'xray.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]),
+      });
+      await complete.click();
+      await expect(drawer.getByRole('button', { name: 'Saving…' })).toBeDisabled();
+      // Esc, a click on the overlay and the X are all ignored mid-request.
+      await page.keyboard.press('Escape');
+      await page.mouse.click(40, 400);
+      await expect(close).toBeDisabled();
+      await expect(drawer).toBeVisible();
+      if (ok) await shot(page, 'diagnostics-drawer-busy');
+      release(ok);
+      if (ok) {
+        await expect(drawer).toBeHidden();
+        await expect(
+          page.getByText('X-ray for O-014 marked completed', { exact: true }),
+        ).toBeVisible();
+      } else {
+        await expect(drawer).toBeVisible();
+        await expect(drawer.getByText(/This test is no longer open/)).toBeVisible();
+        await expect(
+          page.getByText("Couldn't mark X-ray for O-014 completed", { exact: true }),
+        ).toBeVisible();
+        // Closable again once the request is done (Esc would dismiss the toast first).
+        await expect(close).toBeEnabled();
+        await close.click();
+        await expect(drawer).toBeHidden();
+      }
+    }
+  });
+
   await ctx.close();
 });
