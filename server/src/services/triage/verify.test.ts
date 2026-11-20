@@ -1,13 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import { signPreview } from './previewToken.js';
 import { runTriage } from './triageService.js';
 import {
   compareWithRulesOnly,
   isLowerBand,
   triageResultSchema,
-  verifiedResult,
   verifyTriageResult,
 } from './verify.js';
 import type { TriageInputBody } from './schema.js';
+import type { TriageResult } from './types.js';
+
+const NOW = new Date('2026-11-16T04:30:00Z');
+/** Sign `result` for `input` as POST /triage/preview does; returns verify options. */
+const signed = (input: TriageInputBody, result: TriageResult) => ({
+  previewToken: signPreview(input, result, NOW).token,
+  now: NOW,
+});
 
 const chest: TriageInputBody = {
   age: 55,
@@ -24,10 +32,76 @@ const fever: TriageInputBody = {
 };
 
 describe('verifyTriageResult (rules-only floor)', () => {
-  it('accepts the genuine preview result', async () => {
+  it('accepts the genuine preview result with its token', async () => {
     for (const input of [chest, fever]) {
-      const result = triageResultSchema.parse(await runTriage(input));
-      expect(await verifyTriageResult(input, result)).toMatchObject({ ok: true });
+      const preview = await runTriage(input);
+      const result = triageResultSchema.parse(preview);
+      expect(await verifyTriageResult(input, result, signed(input, preview))).toMatchObject({
+        ok: true,
+      });
+    }
+  });
+
+  it('Prompt 9 review: the token is required whatever the llmStatus', async () => {
+    const result = triageResultSchema.parse(await runTriage(fever));
+    for (const llmStatus of ['SKIPPED', 'FAILED', 'OK'] as const) {
+      expect(await verifyTriageResult(fever, { ...result, llmStatus })).toEqual({
+        ok: false,
+        mismatch: 'TOKEN_REQUIRED',
+      });
+    }
+  });
+
+  it('Prompt 9 review: an OK preview relabelled FAILED (LLM red flag dropped) → NOT_SIGNED_RESULT', async () => {
+    const input: TriageInputBody = { ...fever, chips: [], freeText: 'a snake bit me' };
+    const rulesOnly = await runTriage(input);
+    expect(rulesOnly.redFlags).toEqual([]); // the keywords miss "a snake bit"
+    const llmPreview: TriageResult = {
+      ...rulesOnly,
+      symptoms: ['ANIMAL_BITE'],
+      redFlags: ['BITE'],
+      reasons: ['Animal / snake bite'],
+      suggestedBand: 'URGENT',
+      llmStatus: 'OK',
+    };
+    const relabelled = triageResultSchema.parse({ ...rulesOnly, llmStatus: 'FAILED' });
+    expect(await verifyTriageResult(input, relabelled, signed(input, llmPreview))).toEqual({
+      ok: false,
+      mismatch: 'NOT_SIGNED_RESULT',
+    });
+    const v = await verifyTriageResult(
+      input,
+      triageResultSchema.parse(llmPreview),
+      signed(input, llmPreview),
+    );
+    expect(v).toMatchObject({ ok: true, result: { redFlags: ['BITE'], llmStatus: 'OK' } });
+  });
+
+  it('the signed result must still pass the rules-only floor', async () => {
+    const preview = await runTriage(chest);
+    const weaker: TriageResult = { ...preview, redFlags: [], suggestedBand: 'ROUTINE' };
+    expect(
+      await verifyTriageResult(chest, triageResultSchema.parse(weaker), signed(chest, weaker)),
+    ).toEqual({ ok: false, mismatch: 'MISSING_RED_FLAG' });
+  });
+
+  it('fix 3: a non-OK result never stores summaryEn; SKIPPED never stores llmRaw', async () => {
+    const preview = await runTriage(fever); // SKIPPED
+    for (const [llmStatus, kept] of [
+      ['FAILED', { llmRaw: { error: 'x' } }],
+      ['SKIPPED', {}],
+    ] as const) {
+      const odd: TriageResult = {
+        ...preview,
+        llmStatus,
+        llmRaw: { error: 'x' },
+        summaryEn: 'made up',
+      };
+      const v = await verifyTriageResult(fever, triageResultSchema.parse(odd), signed(fever, odd));
+      expect(v.ok).toBe(true);
+      if (!v.ok) continue;
+      expect(v.result.summaryEn).toBeUndefined();
+      expect(v.result.llmRaw).toEqual(kept.llmRaw);
     }
   });
 
@@ -62,12 +136,10 @@ describe('verifyTriageResult (rules-only floor)', () => {
 
   it('chip order and surrounding spaces do not matter', async () => {
     const input: TriageInputBody = { ...fever, chips: ['FEVER', 'COUGH'], freeText: 'bukhar' };
-    const result = triageResultSchema.parse({
-      ...(await runTriage(input)),
-      chips: ['COUGH', 'FEVER'],
-      freeText: '  bukhar ',
-    });
-    expect(await verifyTriageResult(input, result)).toMatchObject({ ok: true });
+    const preview = await runTriage(input);
+    const opts = signed({ ...input, chips: ['COUGH', 'FEVER'], freeText: ' bukhar  ' }, preview);
+    const result = triageResultSchema.parse(preview);
+    expect(await verifyTriageResult(input, result, opts)).toMatchObject({ ok: true });
   });
 
   it('rejects a dropped rules-only symptom', async () => {
@@ -125,13 +197,20 @@ describe('verifyTriageResult (rules-only floor)', () => {
     );
   });
 
-  it('reasons are rebuilt from the rules-only run, never taken from the client', async () => {
-    const rulesOnly = await runTriage(chest);
-    const sent = triageResultSchema.parse({ ...rulesOnly, reasons: ['Doctor said so'] });
-    expect(verifiedResult(sent, rulesOnly).reasons).toEqual(rulesOnly.reasons);
-    const v = await verifyTriageResult(chest, sent);
-    expect(v).toEqual({ ok: true, result: { ...sent, reasons: rulesOnly.reasons } });
-    expect(rulesOnly.reasons.length).toBeGreaterThan(0);
+  it('reasons come from the signed preview; edited reasons → NOT_SIGNED_RESULT', async () => {
+    const preview = await runTriage(chest);
+    const sent = triageResultSchema.parse({ ...preview, reasons: ['Doctor said so'] });
+    expect(await verifyTriageResult(chest, sent, signed(chest, preview))).toEqual({
+      ok: false,
+      mismatch: 'NOT_SIGNED_RESULT',
+    });
+    const v = await verifyTriageResult(
+      chest,
+      triageResultSchema.parse(preview),
+      signed(chest, preview),
+    );
+    expect(v).toMatchObject({ ok: true, result: { reasons: preview.reasons } });
+    expect(preview.reasons.length).toBeGreaterThan(0);
   });
 
   it('isLowerBand', () => {

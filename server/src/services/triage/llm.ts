@@ -88,8 +88,9 @@ function vocabulary(phrases: readonly string[]): string[] {
 
 /**
  * Prompt variants compared by the Prompt 9 benchmark (eval/triage_eval/results/REPORT.md):
- * `vocabulary` adds up to 4 romanised phrases from the keyword config to each key. With
- * llama3.2:3b it raised pipeline symptom accuracy from 66.7% to 76.7% for ~0.6 s more.
+ * `vocabulary` adds up to 4 romanised phrases from the keyword config to each key. In the
+ * Prompt 9 review re-run it raised qwen2.5:3b's symptom exact match from 63.3% to 73.3%
+ * (pipeline 70% → 83.3%) at the same median latency.
  */
 export interface PromptOptions {
   vocabulary?: boolean;
@@ -132,6 +133,7 @@ export function buildSystemPrompt(o: PromptOptions = SERVER_PROMPT): string {
     '- language: en, hi (Devanagari), hinglish (Hindi in Latin letters), pa (Punjabi) or other.',
     `- summary_en: one plain English sentence of at most ${SUMMARY_MAX_WORDS} words describing`,
     '  the complaint, for the doctor. No diagnosis, no advice.',
+    '  summary_en may only restate what the patient said; never add symptoms.',
     '',
     'SYMPTOM keys:',
     ...symptomLines,

@@ -172,9 +172,15 @@ test('check-in: pending tests disabled, reports ready → review token and slip'
 
   // A REPORTS_READY visit made through the real flow: register → call → order → upload.
   const input = { age: 52, chips: ['JOINT_PAIN'], duration: '>1 week', severity: 'Moderate' };
-  const preview = await (
+  // The token travels next to the result (required for every llmStatus, Prompt 9 review).
+  const {
+    previewToken,
+    previewExpiresAt: _exp,
+    ...preview
+  } = await (
     await request.post(`${api}/triage/preview`, { headers: auth(staff), data: input })
   ).json();
+  void _exp;
   const reg = await request.post(`${api}/visits`, {
     headers: auth(staff),
     data: {
@@ -184,6 +190,7 @@ test('check-in: pending tests disabled, reports ready → review token and slip'
       triageInput: input,
       triageResult: preview,
       finalBand: preview.suggestedBand,
+      previewToken,
     },
   });
   expect(reg.status()).toBe(201);

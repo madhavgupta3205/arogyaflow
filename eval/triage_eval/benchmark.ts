@@ -28,6 +28,7 @@ import {
   type RedFlagKey,
   type Severity,
 } from '../../server/src/services/triage/types.js';
+import { isCallError, latencyStats, type Outcome } from './stats.js';
 
 const DEFAULT_MODELS = ['qwen2.5:3b', 'llama3.2:3b', 'phi3:mini', 'qwen2.5:7b'];
 const BASE_URL = process.env.OLLAMA_URL ?? 'http://localhost:11434';
@@ -57,8 +58,6 @@ interface Case {
   acceptableExtraRedFlags: RedFlagKey[];
 }
 
-type Outcome = 'ok' | 'invalid_json' | 'schema_invalid' | 'http_error' | 'timeout';
-
 interface Row {
   model: string;
   c: Case;
@@ -68,6 +67,8 @@ interface Row {
   llmSymptoms: ChipKey[];
   llmRedFlags: RedFlagKey[];
   summary: string;
+  /** The pipeline dropped the LLM summary (summary guard, Prompt 9 review). */
+  summaryDropped: boolean;
   symptomsExact: boolean;
   pipelineSymptoms: ChipKey[];
   pipelineExact: boolean;
@@ -179,10 +180,15 @@ async function runCase(
     c,
     outcome: e?.outcome ?? 'ok',
     error: e?.error ?? '',
-    ms: e?.ms ?? p.ms,
+    // An LLM call that errored has no time (null); stats count it as CALL_TIMEOUT_MS.
+    ms: e ? e.ms : p.ms,
     llmSymptoms: predSymptoms,
     llmRedFlags: model === KEYWORDS_ONLY ? flags(p.redFlags) : llmRedFlags,
     summary: e?.out?.status === 'OK' && e.outcome === 'ok' ? e.out.data.summary_en : '',
+    summaryDropped:
+      e?.out?.status === 'OK' && e.outcome === 'ok' && !!e.out.data.summary_en.trim()
+        ? !p.summaryEn
+        : false,
     symptomsExact: sameSet(predSymptoms, c.expectedSymptoms),
     pipelineSymptoms: scored(p.symptoms),
     pipelineExact: sameSet(scored(p.symptoms), c.expectedSymptoms),
@@ -190,15 +196,6 @@ async function runCase(
     band: p.redFlags.length > 0 ? `URGENT (red flag)` : p.suggestedBand,
     confidence: p.confidence,
   };
-}
-
-function quantile(xs: number[], q: number): number {
-  if (xs.length === 0) return NaN;
-  const s = [...xs].sort((a, b) => a - b);
-  const pos = (s.length - 1) * q;
-  const lo = Math.floor(pos);
-  const hi = Math.ceil(pos);
-  return Math.round(s[lo]! + (s[hi]! - s[lo]!) * (pos - lo));
 }
 
 interface Summary {
@@ -215,6 +212,8 @@ interface Summary {
   falseRedFlags: number;
   pipelineRedFlagRecallPct: number;
   invalidJsonPct: number;
+  /** % of the valid LLM summaries the summary guard dropped. */
+  summaryDroppedPct: number;
   errors: number;
   medianMs: number;
   p95Ms: number;
@@ -245,7 +244,6 @@ function summarise(model: string, rows: Row[], warmUpMs: number | null): Summary
   }
   const precision = tp + fp === 0 ? 0 : tp / (tp + fp);
   const recall = tp + fn === 0 ? 0 : tp / (tp + fn);
-  const ms = rows.map((r) => r.ms).filter((x): x is number => x !== null);
   const byScenario = new Map<string, Set<string>>();
   for (const r of rows) {
     const set = byScenario.get(r.c.scenario) ?? new Set<string>();
@@ -273,11 +271,11 @@ function summarise(model: string, rows: Row[], warmUpMs: number | null): Summary
       rows.filter((r) => r.outcome === 'invalid_json' || r.outcome === 'schema_invalid').length,
       rows.length,
     ),
-    errors: rows.filter((r) => r.outcome === 'http_error' || r.outcome === 'timeout').length,
-    medianMs: quantile(ms, 0.5),
-    p95Ms: quantile(ms, 0.95),
-    over3sPct: pct(ms.filter((x) => x > 3000).length, ms.length),
-    over6sPct: pct(ms.filter((x) => x > 6000).length, ms.length),
+    summaryDroppedPct: pct(
+      rows.filter((r) => r.summaryDropped).length,
+      rows.filter((r) => r.summary.trim()).length,
+    ),
+    ...latencyStats(rows, CALL_TIMEOUT_MS),
     bandConsistencyPct: pct(
       [...byScenario.values()].filter((s) => s.size === 1).length,
       byScenario.size,
@@ -318,6 +316,7 @@ function table(summaries: Summary[]): string {
     'False red flags',
     'Pipeline red-flag recall',
     'Invalid JSON',
+    'Summary dropped',
     'Errors',
     'Median',
     'p95',
@@ -330,7 +329,7 @@ function table(summaries: Summary[]): string {
     const llm = s.model !== KEYWORDS_ONLY;
     lines.push(
       `| ${[
-        s.model,
+        s.errors > 0 ? `⚠ ${s.model}` : s.model,
         `${s.symptomExactPct}%`,
         s.symptomF1.toFixed(2),
         `${s.pipelineSymptomExactPct}%`,
@@ -338,6 +337,7 @@ function table(summaries: Summary[]): string {
         s.falseRedFlags,
         `${s.pipelineRedFlagRecallPct}%`,
         llm ? `${s.invalidJsonPct}%` : '—',
+        llm ? `${s.summaryDroppedPct}%` : '—',
         llm ? s.errors : '—',
         llm ? `${(s.medianMs / 1000).toFixed(2)} s` : `${s.medianMs} ms`,
         llm ? `${(s.p95Ms / 1000).toFixed(2)} s` : `${s.p95Ms} ms`,
@@ -345,6 +345,15 @@ function table(summaries: Summary[]): string {
         llm ? `${s.over6sPct}%` : '—',
         `${s.bandConsistencyPct}%`,
       ].join(' | ')} |`,
+    );
+  }
+  const failing = summaries.filter((s) => s.errors > 0);
+  if (failing.length) {
+    lines.push(
+      '',
+      `⚠ Calls that timed out or failed (each counted as ${CALL_TIMEOUT_MS / 1000} s in the latency columns): ${failing
+        .map((s) => `${s.model} ${s.errors}/${s.n}`)
+        .join(', ')}.`,
     );
   }
   return lines.join('\n');
@@ -435,6 +444,7 @@ async function main() {
         'pipeline_band',
         'confidence',
         'summary_en',
+        'summary_dropped',
       ],
       allRows.map((r) => [
         r.model,
@@ -455,6 +465,7 @@ async function main() {
         r.band,
         r.confidence,
         r.summary,
+        r.summaryDropped,
       ]),
     ),
   );
@@ -480,7 +491,12 @@ async function main() {
 
   const date = new Date().toISOString().slice(0, 10);
   const machine = `${os.cpus()[0]?.model ?? 'unknown CPU'}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM, macOS ${os.release()}`;
-  const report = `# Triage LLM benchmark (Prompt 9)
+  const flagged = [...new Set(cases.flatMap((c) => c.expectedRedFlags))];
+  const flaggedScenarios = new Set(
+    cases.filter((c) => c.expectedRedFlags.length > 0).map((c) => c.scenario),
+  );
+  const scenarioCount = new Set(cases.map((c) => c.scenario)).size;
+  const report = `# Triage LLM benchmark (Prompt 9, re-run after the review)
 
 ${date} · ${machine} · Ollama ${version} · \`npm run bench:triage\`
 
@@ -499,12 +515,13 @@ Per language (LLM symptom exact match): ${summaries.map((s) => `**${s.model}** $
 Eligible (median ≤ ${MAX_MEDIAN_MS / 1000} s, p95 ≤ ${MAX_P95_MS / 1000} s): ${eligible.map((s) => s.model).join(', ') || 'none'}.
 
 ## Method
-- 30 sentences: 10 scenarios × English, Hinglish and Hindi (\`cases.json\`); 4 scenarios (12 sentences) carry red flags (CARDIAC, BITE, ACTIVE_SEIZURE, PREGNANCY_DANGER). Written for this benchmark, not doctor-labelled (§25.2 is separate).
+- ${cases.length} sentences: ${scenarioCount} scenarios × English, Hinglish and Hindi (\`cases.json\`); ${flaggedScenarios.size} scenarios (${cases.filter((c) => c.expectedRedFlags.length > 0).length} sentences) carry red flags (${flagged.join(', ')}). **The set is still author-written**: not doctor-labelled, doctor validation pending (§25.2). No scenario shares a red flag or two symptoms with a few-shot example in llm.ts (checked by \`cases.test.ts\`).
 - Each model runs alone (every other model unloaded first) through the server's own extractor (\`server/src/services/triage/llm.ts\`: same system prompt, 6 few-shot examples, JSON-schema \`format\`, temperature 0, keep_alive 30m). One warm-up request first, then each sentence once. Per-call timeout ${CALL_TIMEOUT_MS / 1000} s so the true latency is measured (the server gives up at Settings \`llmTimeoutMs\`, 6 s, and falls back to rules).
 - Two prompt variants per model (\`PromptOptions\` in llm.ts): **plain** lists each key with its English and Hindi label; **vocab** also lists up to 4 romanised phrases per key from the keyword config (\`keywords.ts\`, written before this benchmark).
 - **Symptom exact**: the LLM's §8.3 chip keys equal the expected set (OTHER and §8.5 signal keys such as SWEATING are not scored). **F1**: micro over all sentences. **Pipeline symptom exact**: the same check on the merged symptoms (keywords ∪ LLM) the rules actually see.
 - **LLM red-flag recall**: expected red flags the LLM itself returned. **False red flags**: returned flags that are neither expected nor clinically acceptable for that sentence. **Pipeline red-flag recall**: red flags after the full §8.4 pipeline (keywords ∪ LLM, then the §8.5 rules) — what the Staff Desk would show.
-- **Invalid JSON**: replies that are not JSON or fail the §8.7 zod schema. **Errors**: HTTP errors or timeouts.
+- **Invalid JSON**: replies that are not JSON or fail the §8.7 zod schema. **Errors**: HTTP errors or timeouts; a model with any is marked ⚠, and each such call counts as the full ${CALL_TIMEOUT_MS / 1000} s call timeout in Median, p95, > 3 s and > 6 s (\`stats.ts\`).
+- **Summary dropped**: % of the valid LLM summaries the pipeline's summary guard (\`summaryGuard.ts\`) dropped because they name a symptom, signal or red flag that is not in the free text; the Doctor View then uses its deterministic prefill.
 - **§25.3 same band**: % of the 10 scenarios whose pipeline band is identical across the three phrasings (red flag counts as one band).
 - "${KEYWORDS_ONLY}" is the pipeline with the LLM SKIPPED, the baseline the LLM must improve on.
 

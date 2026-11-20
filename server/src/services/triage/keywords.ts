@@ -478,7 +478,8 @@ function compile(phrase: string): RegExp {
   return new RegExp(`(?<!${WORD_CHAR})${body}${prefix ? '' : `(?!${WORD_CHAR})`}`, 'u');
 }
 
-function compileTable<K extends string>(
+/** Compiles a phrase table (same syntax as above) once; match it with `tableHits`. */
+export function compileTable<K extends string>(
   table: Partial<Record<K, readonly string[]>>,
 ): [K, RegExp[]][] {
   return (Object.entries(table) as [K, readonly string[]][]).map(([k, phrases]) => [
@@ -491,7 +492,8 @@ const SYMPTOM_RES = compileTable(SYMPTOM_KEYWORDS);
 const SIGNAL_RES = compileTable(SIGNAL_KEYWORDS);
 const DIRECT_RES = compileTable(DIRECT_RED_FLAG_KEYWORDS);
 
-function hits<K extends string>(table: [K, RegExp[]][], text: string): K[] {
+/** Keys of a compiled table with a phrase in `text` (already `normalize`d). */
+export function tableHits<K extends string>(table: [K, RegExp[]][], text: string): K[] {
   return table.filter(([, res]) => res.some((re) => re.test(text))).map(([k]) => k);
 }
 
@@ -506,9 +508,9 @@ export function keywordCheck(freeText: string | undefined): KeywordCheck {
   const text = normalize(freeText ?? '');
   if (!text) return { keywordSymptoms: [], signals: [], keywordRedFlags: [] };
   return {
-    keywordSymptoms: hits(SYMPTOM_RES, text),
-    signals: hits(SIGNAL_RES, text),
-    keywordRedFlags: hits(DIRECT_RES, text),
+    keywordSymptoms: tableHits(SYMPTOM_RES, text),
+    signals: tableHits(SIGNAL_RES, text),
+    keywordRedFlags: tableHits(DIRECT_RES, text),
   };
 }
 

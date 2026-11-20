@@ -511,13 +511,16 @@ describe('§8.9 / E12 reasons pass through POST /visits', () => {
     });
   });
 
-  it('stores reasons rebuilt on the server, not the ones the client sent', async () => {
+  it('stores the signed reasons; edited reasons → 400 TRIAGE_MISMATCH', async () => {
     const body = await registrationBody(h.tokens.staff, { phone: '9811100008' });
     const genuine = (body.triageResult as unknown as { reasons: string[] }).reasons;
-    const r = await post('/visits', h.tokens.staff, {
+    const edited = await post('/visits', h.tokens.staff, {
       ...body,
       triageResult: { ...body.triageResult, reasons: ['Fast-track: VIP'] },
     });
+    expect(edited.status).toBe(400);
+    expect(edited.body.error.code).toBe('TRIAGE_MISMATCH');
+    const r = await post('/visits', h.tokens.staff, body);
     expect(r.status).toBe(201);
     const stored = await Visit.findById(r.body.visit._id).lean();
     expect(stored!.triage!.reasons).toEqual(genuine);
@@ -540,13 +543,14 @@ describe('§8.9 / E12 reasons pass through POST /visits', () => {
     expect(r.body.visit.tags).toEqual(['FOLLOW_UP', 'NURSE_CHECK']);
   });
 
-  it('POST /visits/emergency → COMPLETED / EMERGENCY, no token', async () => {
+  it('POST /visits/emergency → COMPLETED / EMERGENCY, no queue token', async () => {
     const body = await registrationBody(h.tokens.staff, chest);
     const r = await post('/visits/emergency', h.tokens.staff, {
       patient: body.patient,
       deptCode: 'M',
       triageInput: body.triageInput,
       triageResult: body.triageResult,
+      previewToken: body.previewToken,
     });
     expect(r.status).toBe(201);
     expect(r.body.visit).toMatchObject({ status: 'COMPLETED', outcome: 'EMERGENCY' });

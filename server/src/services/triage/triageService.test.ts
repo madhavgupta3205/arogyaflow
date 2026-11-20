@@ -76,7 +76,7 @@ describe('runTriage pipeline (§8.4)', () => {
         data: extraction({
           symptoms: ['CHEST_PAIN', 'NOT_A_CHIP'],
           red_flags: ['BITE', 'NOT_A_FLAG'],
-          summary_en: 'Bitten by a dog.',
+          summary_en: 'Cough, not feeling well.', // faithful: the guard keeps it
         }),
       });
     const r = await runTriage(input({ chips: ['COUGH'], freeText: 'kuch' }), {
@@ -88,7 +88,7 @@ describe('runTriage pipeline (§8.4)', () => {
     expect(r.suggestedBand).toBe('URGENT');
     expect(r.llmStatus).toBe('OK');
     expect(r.llmRaw).toBe(raw);
-    expect(r.summaryEn).toBe('Bitten by a dog.');
+    expect(r.summaryEn).toBe('Cough, not feeling well.');
   });
 
   it('LLM symptoms complete a compound flag with keyword signals', async () => {

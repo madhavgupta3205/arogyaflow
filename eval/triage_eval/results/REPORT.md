@@ -1,32 +1,33 @@
-# Triage LLM benchmark (Prompt 9)
+# Triage LLM benchmark (Prompt 9, re-run after the review)
 
-2026-11-19 · Apple M2, 8 GB RAM, macOS 27.0.0 · Ollama 0.40.16 · `npm run bench:triage`
+2026-11-20 · Apple M2, 8 GB RAM, macOS 27.0.0 · Ollama 0.40.16 · `npm run bench:triage`
 
-**Recommendation: `llama3.2:3b` with the `vocab` prompt.** Best symptom accuracy among the runs with median ≤ 3 s and p95 ≤ 6 s on this Mac (§8.7, §8.10); ties go to red-flag recall. Set as Settings `llmModel` and `SERVER_PROMPT` in llm.ts.
+**Recommendation: `qwen2.5:3b` with the `vocab` prompt.** Best symptom accuracy among the runs with median ≤ 3 s and p95 ≤ 6 s on this Mac (§8.7, §8.10); ties go to red-flag recall. Set as Settings `llmModel` and `SERVER_PROMPT` in llm.ts.
 
-Machine load (1-min load average) at the start 8.9, at the end 2.2. Latency on this 8 GB Mac depends on what else is running.
+Machine load (1-min load average) at the start 4.5, at the end 2.0. Latency on this 8 GB Mac depends on what else is running.
 
-| Model | Symptom exact | Symptom F1 | Pipeline symptom exact | LLM red-flag recall | False red flags | Pipeline red-flag recall | Invalid JSON | Errors | Median | p95 | > 3 s | > 6 s | §25.3 same band |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| keywords only (no LLM) | 73.3% | 0.93 | 73.3% | 66.7% | 0 | 66.7% | — | — | 0 ms | 128 ms | — | — | 80% |
-| qwen2.5:3b · plain | 56.7% | 0.83 | 70% | 50% | 5 | 100% | 0% | 0 | 1.44 s | 1.97 s | 0% | 0% | 90% |
-| qwen2.5:3b · vocab | 56.7% | 0.85 | 70% | 58.3% | 5 | 100% | 0% | 0 | 1.70 s | 2.53 s | 0% | 0% | 80% |
-| llama3.2:3b · plain | 53.3% | 0.80 | 66.7% | 100% | 6 | 100% | 0% | 0 | 1.84 s | 2.68 s | 3.3% | 0% | 100% |
-| llama3.2:3b · vocab | 56.7% | 0.85 | 76.7% | 100% | 7 | 100% | 0% | 0 | 2.43 s | 3.31 s | 23.3% | 0% | 90% |
-| phi3:mini · plain | 46.7% | 0.72 | 66.7% | 41.7% | 2 | 91.7% | 0% | 0 | 3.09 s | 3.74 s | 56.7% | 0% | 80% |
-| phi3:mini · vocab | 46.7% | 0.75 | 60% | 58.3% | 2 | 100% | 0% | 0 | 3.31 s | 4.04 s | 86.7% | 0% | 90% |
+| Model | Symptom exact | Symptom F1 | Pipeline symptom exact | LLM red-flag recall | False red flags | Pipeline red-flag recall | Invalid JSON | Summary dropped | Errors | Median | p95 | > 3 s | > 6 s | §25.3 same band |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| keywords only (no LLM) | 70% | 0.90 | 70% | 83.3% | 0 | 83.3% | — | — | — | 0 ms | 3 ms | — | — | 80% |
+| qwen2.5:3b · plain | 63.3% | 0.82 | 70% | 66.7% | 5 | 100% | 0% | 33.3% | 0 | 1.82 s | 4.43 s | 6.7% | 6.7% | 90% |
+| qwen2.5:3b · vocab | 73.3% | 0.90 | 83.3% | 50% | 7 | 100% | 0% | 33.3% | 0 | 1.79 s | 2.63 s | 3.3% | 0% | 90% |
+| llama3.2:3b · plain | 60% | 0.79 | 63.3% | 100% | 10 | 100% | 0% | 43.3% | 0 | 1.82 s | 2.48 s | 3.3% | 0% | 100% |
+| llama3.2:3b · vocab | 56.7% | 0.83 | 70% | 100% | 7 | 100% | 0% | 30% | 0 | 1.97 s | 2.83 s | 3.3% | 0% | 90% |
+| phi3:mini · plain | 46.7% | 0.67 | 63.3% | 41.7% | 3 | 100% | 0% | 53.3% | 0 | 2.64 s | 3.26 s | 23.3% | 0% | 70% |
+| phi3:mini · vocab | 50% | 0.72 | 60% | 50% | 2 | 100% | 0% | 60% | 0 | 2.88 s | 3.50 s | 36.7% | 0% | 90% |
 
-Per language (LLM symptom exact match): **keywords only (no LLM)** en 80% · hinglish 70% · hi 70%; **qwen2.5:3b · plain** en 70% · hinglish 50% · hi 50%; **qwen2.5:3b · vocab** en 60% · hinglish 60% · hi 50%; **llama3.2:3b · plain** en 70% · hinglish 30% · hi 60%; **llama3.2:3b · vocab** en 70% · hinglish 40% · hi 60%; **phi3:mini · plain** en 90% · hinglish 0% · hi 50%; **phi3:mini · vocab** en 90% · hinglish 10% · hi 40%.
+Per language (LLM symptom exact match): **keywords only (no LLM)** en 70% · hinglish 70% · hi 70%; **qwen2.5:3b · plain** en 80% · hinglish 50% · hi 60%; **qwen2.5:3b · vocab** en 80% · hinglish 80% · hi 60%; **llama3.2:3b · plain** en 80% · hinglish 40% · hi 60%; **llama3.2:3b · vocab** en 80% · hinglish 30% · hi 60%; **phi3:mini · plain** en 90% · hinglish 0% · hi 50%; **phi3:mini · vocab** en 90% · hinglish 20% · hi 40%.
 
-Eligible (median ≤ 3 s, p95 ≤ 6 s): qwen2.5:3b · plain, qwen2.5:3b · vocab, llama3.2:3b · plain, llama3.2:3b · vocab.
+Eligible (median ≤ 3 s, p95 ≤ 6 s): qwen2.5:3b · plain, qwen2.5:3b · vocab, llama3.2:3b · plain, llama3.2:3b · vocab, phi3:mini · plain, phi3:mini · vocab.
 
 ## Method
-- 30 sentences: 10 scenarios × English, Hinglish and Hindi (`cases.json`); 4 scenarios (12 sentences) carry red flags (CARDIAC, BITE, ACTIVE_SEIZURE, PREGNANCY_DANGER). Written for this benchmark, not doctor-labelled (§25.2 is separate).
+- 30 sentences: 10 scenarios × English, Hinglish and Hindi (`cases.json`); 4 scenarios (12 sentences) carry red flags (RESPIRATORY, BITE, ACTIVE_SEIZURE, PREGNANCY_DANGER). **The set is still author-written**: not doctor-labelled, doctor validation pending (§25.2). No scenario shares a red flag or two symptoms with a few-shot example in llm.ts (checked by `cases.test.ts`).
 - Each model runs alone (every other model unloaded first) through the server's own extractor (`server/src/services/triage/llm.ts`: same system prompt, 6 few-shot examples, JSON-schema `format`, temperature 0, keep_alive 30m). One warm-up request first, then each sentence once. Per-call timeout 30 s so the true latency is measured (the server gives up at Settings `llmTimeoutMs`, 6 s, and falls back to rules).
 - Two prompt variants per model (`PromptOptions` in llm.ts): **plain** lists each key with its English and Hindi label; **vocab** also lists up to 4 romanised phrases per key from the keyword config (`keywords.ts`, written before this benchmark).
 - **Symptom exact**: the LLM's §8.3 chip keys equal the expected set (OTHER and §8.5 signal keys such as SWEATING are not scored). **F1**: micro over all sentences. **Pipeline symptom exact**: the same check on the merged symptoms (keywords ∪ LLM) the rules actually see.
 - **LLM red-flag recall**: expected red flags the LLM itself returned. **False red flags**: returned flags that are neither expected nor clinically acceptable for that sentence. **Pipeline red-flag recall**: red flags after the full §8.4 pipeline (keywords ∪ LLM, then the §8.5 rules) — what the Staff Desk would show.
-- **Invalid JSON**: replies that are not JSON or fail the §8.7 zod schema. **Errors**: HTTP errors or timeouts.
+- **Invalid JSON**: replies that are not JSON or fail the §8.7 zod schema. **Errors**: HTTP errors or timeouts; a model with any is marked ⚠, and each such call counts as the full 30 s call timeout in Median, p95, > 3 s and > 6 s (`stats.ts`).
+- **Summary dropped**: % of the valid LLM summaries the pipeline's summary guard (`summaryGuard.ts`) dropped because they name a symptom, signal or red flag that is not in the free text; the Doctor View then uses its deterministic prefill.
 - **§25.3 same band**: % of the 10 scenarios whose pipeline band is identical across the three phrasings (red flag counts as one band).
 - "keywords only (no LLM)" is the pipeline with the LLM SKIPPED, the baseline the LLM must improve on.
 
@@ -35,11 +36,11 @@ Eligible (median ≤ 3 s, p95 ≤ 6 s): qwen2.5:3b · plain, qwen2.5:3b · vocab
 
 Files: `benchmark_cases.csv` (one row per run × sentence, with outputs), `benchmark_summary.csv`.
 
-## Findings (hand-written, 2026-11-19; not regenerated by the script)
-- **Choice: `llama3.2:3b` + `vocab` prompt** (Settings `llmModel`, `SERVER_PROMPT` in llm.ts). It ties qwen2.5:3b on symptom exact (56.7%) and wins on red flags: it returned all 12 expected red flags itself. With the keywords, the pipeline reaches 76.7% symptom exact (keywords alone 73.3%) and 100% red-flag recall (keywords alone 66.7%: they miss "seene mein *bahut tez* dard", "a snake *bit*", "fits *right now*").
-- **The LLM alone is weaker than the keywords on symptoms** (56.7% vs 73.3%). It helps by catching phrasings the keyword list doesn't know, not by replacing it; that is why §8.4 merges both and the rules decide.
-- **Hinglish is the weak spot** for every model (30–60%). Typical errors: inventing a symptom (CHEST_PAIN for "sir dard", INJURY_FALL for a snake bite), dropping one of two symptoms.
-- **False red flags** (llama: 7 across 30 sentences, e.g. POISONING or SELF_HARM on the snake bite). They can only raise urgency and staff confirm every red flag (§8.9), but they add noise. phi3:mini raised the fewest (2), but it is too slow and weakest on Hinglish.
-- **Latency depends on the machine's state.** Earlier runs the same day, with macOS media analysis using ~200% CPU and 5 GB of swap, measured 4.6–6.9 s medians for the same models; this run was made after it finished. Generation (~18 tokens/s, ~50 output tokens) dominates; the prompt prefix is cached after the warm-up.
-- The prompt was revised twice during the benchmark (v1: no Hindi labels or vocabulary; v2: 8 phrases per key incl. Devanagari, ~2,900 prompt tokens, slower; v3 = `vocab` here, 4 romanised phrases). The phrases come from `keywords.ts` (Prompt 3), not from these sentences, but the variants were compared on this same set, so the numbers may be slightly optimistic.
-- **Keywords-only p95 (128 ms) is a cold start**, not the steady state: in this run the first English check took 227 ms and the first Hindi check 517 ms (V8 compiles the regexes on first use); every other call took 0–7 ms. The server now warms the matcher at start (`warmUpKeywords`, §8.10), and the script warms it before timing.
+## Findings (hand-written, 2026-11-20; not regenerated by the script)
+- **What changed since the 2026-11-19 run (Prompt 9 review):** S05 (fall + swelling) and S07 (cardiac chest pain) were replaced by an itchy rash and severe breathing difficulty (RESPIRATORY), because few-shot examples in llm.ts covered both; the system prompt gained "summary_en may only restate what the patient said; never add symptoms."; and a timed-out or errored call now counts as the full 30 s call timeout. No call timed out or errored in this run (Errors 0 for every model), so the latency columns are unaffected by that fix here. The earlier numbers are not comparable with these.
+- **Choice: `qwen2.5:3b` + `vocab` prompt** (was `llama3.2:3b` + `vocab`), by the unchanged rule (best symptom exact within median ≤ 3 s, p95 ≤ 6 s). It has the best symptom exact (73.3%, F1 0.90), the best Hinglish (80%), the best pipeline symptom exact (83.3% vs 70% for keywords alone) and the lowest p95 among the leaders (2.63 s). Settings `llmModel` default updated; `SERVER_PROMPT` stays `vocab`.
+- **The trade-off: qwen's own red flags are weak.** It returned only 6 of the 12 expected red flags itself (50%; llama3.2:3b: 100%) and 7 false ones, e.g. SEVERE_BURN for a snake bite. The **pipeline still reaches 100% red-flag recall**, because the §8.5 rules fire from qwen's symptoms (ANIMAL_BITE → BITE, PREGNANCY + BLEEDING → PREGNANCY_DANGER) and the keywords. Red flags come from the rules, never from the LLM's word alone (§8.4); a false flag can only raise urgency, and staff confirm every one (§8.9). If LLM-level red-flag recall should count in the rule, llama3.2:3b + vocab (56.7% symptom exact, 100% recall) is the alternative.
+- **Summary guard: about a third of summaries are dropped** (qwen vocab 10/30). Only 3 of the 10 are real inventions: "chest pain" for *sir dard*, "jaw pain … with chewing" for knee pain, and "sweating, slurred speech" for a breathing case. The other 7 are faithful but use words the keyword lists don't find in the patient's text ("knees hurting", "a snake *bit*", "सूज रहा", "has not stopped", "pet mein bahut tez dard"). This is the same keyword gap as before. A dropped summary only means the Doctor View shows its deterministic prefill (symptoms · duration · severity + the patient's words). The guard also misses inventions that name no symptom, e.g. "for 35 days" for "saat mahine ki pregnant".
+- **The LLM still invents details**, now with fewer few-shot overlaps flattering it: CHEST_PAIN for *sir dard* (S01-hinglish), UNCONSCIOUS / STROKE for the breathing case in Hindi, POISONING on a rash and on the pregnancy case. phi3:mini raised the fewest false flags (2–3) but is weakest on Hinglish (0–20%).
+- **Latency:** all six runs met the limits this time (load 4.5 → 2.0, Brave closed before the run). qwen2.5:3b · plain had 2 of 30 calls over 6 s (p95 4.43 s), which the server would have cut off and sent to the rules-only fallback; the vocab prompt had none.
+- **The set is still author-written** (30 sentences, not doctor-labelled; §25.2 doctor validation pending), and the prompt variants and models are compared on this same set, so the numbers may be optimistic and small differences (one sentence = 3.3%) are noise.

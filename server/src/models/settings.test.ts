@@ -12,7 +12,7 @@ describe('getSettings', () => {
     for (const [key, value] of Object.entries(SETTINGS_DEFAULTS)) {
       expect(s[key as keyof typeof s], key).toEqual(value);
     }
-    expect(s.llmModel).toBe('llama3.2:3b');
+    expect(s.llmModel).toBe('qwen2.5:3b');
     expect(s.summaryTimeoutMs).toBe(25000);
   });
 

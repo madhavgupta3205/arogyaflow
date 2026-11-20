@@ -201,6 +201,7 @@ describe('GET /visits/emergency/today', () => {
       deptCode: 'M',
       triageInput: body.triageInput,
       triageResult: body.triageResult,
+      previewToken: body.previewToken,
     });
   }
 

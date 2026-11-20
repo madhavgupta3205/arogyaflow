@@ -1,5 +1,6 @@
 // Prompt 9: POST /triage/preview with the LLM (a fake extractor, never Ollama) and the
-// signed preview token that POST /visits and /visits/emergency check when llmStatus is OK.
+// signed preview token that POST /visits and /visits/emergency check (for every
+// llmStatus since the Prompt 9 review).
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Visit } from '../models/Visit.js';
 import { TRIAGE_PREVIEW_TTL_MS } from '../services/triage/previewToken.js';
@@ -23,13 +24,24 @@ const OUTPUTS: Record<string, Partial<LlmExtraction>> = {
   // LLM adds a symptom the keywords don't know ("sar bhaari", "ghoomta hai" → dizziness)
   'bukhar hai, sar bhaari aur ghoomta hai': {
     symptoms: ['FEVER', 'DIZZINESS'],
-    summary_en: 'Fever with heaviness of head and dizziness',
+    summary_en: 'Fever, head feels heavy and spinning',
   },
   // LLM-only red flag: CHEST_PAIN + SWEATING → CARDIAC
   'dil ghabra raha, bheeg gaye': {
     symptoms: ['CHEST_PAIN', 'SWEATING'],
     red_flags: ['CARDIAC'],
-    summary_en: 'Chest discomfort with sweating',
+    summary_en: 'Uneasy feeling in the heart, soaked through',
+  },
+  // LLM-only red flag the keywords miss ("a snake bit" ≠ "snake bite")
+  'a snake bit me': {
+    symptoms: ['ANIMAL_BITE'],
+    red_flags: ['BITE'],
+    summary_en: 'Bitten by a snake',
+  },
+  // The summary adds a symptom the patient never said (guard drops it)
+  'bukhar hai': {
+    symptoms: ['FEVER'],
+    summary_en: 'Fever with rapid breathing',
   },
 };
 const fakeLlm: LlmExtractor = (text) =>
@@ -90,7 +102,7 @@ describe('POST /triage/preview with the LLM', () => {
       reasons: ['Fever', 'Neurological symptom'],
       suggestedBand: 'PRIORITY',
       confidence: 'MEDIUM', // the LLM found a symptom the keywords didn't (§8.8)
-      summaryEn: 'Fever with heaviness of head and dizziness',
+      summaryEn: 'Fever, head feels heavy and spinning',
     });
     expect(r.body.previewToken).toMatch(/^[\w-]+\.[\w-]+$/);
     expect(new Date(r.body.previewExpiresAt).getTime()).toBe(
@@ -112,7 +124,7 @@ describe('POST /visits with llmStatus OK: the signed result is what is stored', 
       reasons: ['Fever', 'Neurological symptom'],
       confidence: 'MEDIUM',
       suggestedBand: 'PRIORITY',
-      summaryEn: 'Fever with heaviness of head and dizziness',
+      summaryEn: 'Fever, head feels heavy and spinning',
       llmRaw: { model: 'fake' },
       changedByStaff: false,
     });
@@ -259,13 +271,65 @@ describe('LLM-only red flag (CARDIAC) and /visits/emergency', () => {
     expect(ok.status).toBe(201);
     expect(ok.body.visit).toMatchObject({
       outcome: 'EMERGENCY',
-      triage: { redFlags: ['CARDIAC'], summaryEn: 'Chest discomfort with sweating' },
+      triage: { redFlags: ['CARDIAC'], summaryEn: 'Uneasy feeling in the heart, soaked through' },
     });
   });
 });
 
-describe('SKIPPED / FAILED keep the rules-only exact match (no token needed)', () => {
-  it('FAILED: registers without a token; a FAILED token cannot be relabelled OK', async () => {
+describe('Prompt 9 review: the token is required whatever the llmStatus', () => {
+  const snake = { age: 30, chips: [], freeText: 'a snake bit me', severity: 'Moderate' };
+
+  it('an OK preview with an LLM-only red flag, resubmitted as FAILED rules-only without the token → 400', async () => {
+    const body = await bodyFor({ ...snake, phone: '9811100114' });
+    expect(body.triageResult).toMatchObject({
+      llmStatus: 'OK',
+      symptoms: ['ANIMAL_BITE'],
+      redFlags: ['BITE'],
+      suggestedBand: 'URGENT',
+    });
+    // The rules-only result for the same input (what an LLM-off preview returns).
+    restoreLlm();
+    restoreLlm = setTriageExtractor(null);
+    const rulesOnly = (await bodyFor({ ...snake, phone: '9811100114' })).triageResult;
+    expect(rulesOnly).toMatchObject({ llmStatus: 'SKIPPED', redFlags: [] });
+    const relabelled = { ...rulesOnly, llmStatus: 'FAILED', llmRaw: { error: 'timeout' } };
+
+    const noToken = await post('/visits', h.tokens.staff, {
+      ...withoutToken(body),
+      triageResult: relabelled,
+      finalBand: rulesOnly.suggestedBand,
+    });
+    expect(noToken.status).toBe(400);
+    expect(noToken.body.error.code).toBe('TRIAGE_TOKEN_REQUIRED');
+    // Nor with the OK preview's token: the result isn't the signed one.
+    const withToken = await post('/visits', h.tokens.staff, {
+      ...body,
+      triageResult: relabelled,
+      finalBand: rulesOnly.suggestedBand,
+    });
+    expect(withToken.status).toBe(400);
+    expect(withToken.body.error.code).toBe('TRIAGE_MISMATCH');
+    // Same for /visits/emergency.
+    const emergency = await post('/visits/emergency', h.tokens.staff, {
+      patient: body.patient,
+      deptCode: 'M',
+      triageInput: body.triageInput,
+      triageResult: relabelled,
+    });
+    expect(emergency.body.error.code).toBe('TRIAGE_TOKEN_REQUIRED');
+    expect(await Visit.countDocuments()).toBe(0);
+
+    const genuine = await post('/visits', h.tokens.staff, {
+      ...body,
+      redFlagOverrideReason: 'Non-venomous, seen by nurse',
+    });
+    expect(genuine.status).toBe(201);
+    const stored = (await Visit.findById(genuine.body.visit._id).lean())!;
+    expect(stored.band).toBe('URGENT');
+    expect(stored.triage).toMatchObject({ llmStatus: 'OK', redFlags: ['BITE'] });
+  });
+
+  it('FAILED: needs the token, stores the signed result; a FAILED token cannot be relabelled OK', async () => {
     restoreLlm();
     restoreLlm = setTriageExtractor(() => Promise.reject(new Error('ollama down')));
     const body = await bodyFor({ ...dizzy, phone: '9811100112' });
@@ -274,31 +338,58 @@ describe('SKIPPED / FAILED keep the rules-only exact match (no token needed)', (
       symptoms: ['FEVER'],
       confidence: 'MEDIUM',
     });
+    expect(body.triageResult.summaryEn).toBeUndefined();
     const relabelled = await post('/visits', h.tokens.staff, {
       ...body,
       triageResult: { ...body.triageResult, llmStatus: 'OK', symptoms: ['FEVER', 'DIZZINESS'] },
     });
     expect(relabelled.status).toBe(400);
-    const tampered = await post('/visits', h.tokens.staff, {
+    const missing = await post('/visits', h.tokens.staff, withoutToken(body));
+    expect(missing.body.error.code).toBe('TRIAGE_TOKEN_REQUIRED');
+    const made = await post('/visits', h.tokens.staff, {
       ...body,
-      previewToken: undefined,
-      triageResult: { ...body.triageResult, confidence: 'HIGH' },
+      triageResult: { ...body.triageResult, summaryEn: 'Made up summary' },
     });
-    expect(tampered.body.error.code).toBe('TRIAGE_MISMATCH');
-    const r = await post('/visits', h.tokens.staff, withoutToken(body));
+    expect(made.body.error.code).toBe('TRIAGE_MISMATCH');
+    const r = await post('/visits', h.tokens.staff, body);
     expect(r.status).toBe(201);
-    expect(r.body.visit.triage).toMatchObject({
-      llmStatus: 'FAILED',
-      llmRaw: { error: 'ollama down' },
-    });
+    const stored = (await Visit.findById(r.body.visit._id).lean())!;
+    expect(stored.triage).toMatchObject({ llmStatus: 'FAILED', llmRaw: { error: 'ollama down' } });
+    expect(stored.triage!.summaryEn).toBeUndefined();
   });
 
-  it('SKIPPED (LLM off): registers without a token', async () => {
+  it('SKIPPED (LLM off): needs the token too; no llmRaw or summary stored', async () => {
     restoreLlm();
     restoreLlm = setTriageExtractor(null);
-    const body = withoutToken(await bodyFor({ ...dizzy, phone: '9811100113' }));
+    const body = await bodyFor({ ...dizzy, phone: '9811100113' });
     expect(body.triageResult).toMatchObject({ llmStatus: 'SKIPPED' });
-    expect((await post('/visits', h.tokens.staff, body)).status).toBe(201);
+    const missing = await post('/visits', h.tokens.staff, withoutToken(body));
+    expect(missing.body.error.code).toBe('TRIAGE_TOKEN_REQUIRED');
+    const sneaked = await post('/visits', h.tokens.staff, {
+      ...body,
+      triageResult: { ...body.triageResult, llmRaw: { x: 1 }, summaryEn: 'x' },
+    });
+    expect(sneaked.status).toBe(400);
+    const r = await post('/visits', h.tokens.staff, body);
+    expect(r.status).toBe(201);
+    const stored = (await Visit.findById(r.body.visit._id).lean())!;
+    expect(stored.triage!.llmRaw).toBeUndefined();
+    expect(stored.triage!.summaryEn).toBeUndefined();
+  });
+});
+
+describe('Prompt 9 review: made-up summaries are dropped before signing', () => {
+  it('a summary naming a symptom the patient never said is not returned or stored', async () => {
+    const body = await bodyFor({ chips: [], freeText: 'bukhar hai', phone: '9811100115' });
+    expect(body.triageResult).toMatchObject({
+      llmStatus: 'OK',
+      symptoms: ['FEVER'],
+      llmRaw: { summaryDropped: ['BREATHLESSNESS'] },
+    });
+    expect(body.triageResult.summaryEn).toBeUndefined();
+    const r = await post('/visits', h.tokens.staff, body);
+    expect(r.status).toBe(201);
+    expect((await Visit.findById(r.body.visit._id).lean())!.triage!.summaryEn).toBeUndefined();
   });
 });
 

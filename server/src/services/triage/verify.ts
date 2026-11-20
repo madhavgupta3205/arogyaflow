@@ -4,13 +4,15 @@
 // alone give, so a client can't lower the suggestion or drop a red flag or symptom.
 // Without the LLM (SKIPPED / FAILED) there is nothing to add: symptoms, red flags,
 // suggestedBand and confidence must equal the rules-only run exactly (staff raise a
-// band through finalBand + changeReason instead). Reasons are rebuilt here.
-// Prompt 9 (approved): with llmStatus OK the client must also send the preview's signed
-// token (previewToken.ts). The triageResult must equal the signed one, and the signed
-// result (LLM symptoms, red flags, confidence, reasons, summary) is what gets stored.
+// band through finalBand + changeReason instead).
+// Prompt 9 (approved): the client must also send the preview's signed token
+// (previewToken.ts). The triageResult must equal the signed one, and the signed result
+// (LLM symptoms, red flags, confidence, reasons, summary) is what gets stored.
+// Prompt 9 review: the token is required for every llmStatus, not only OK.
 import { z } from 'zod';
 import { BANDS, CONFIDENCES, LLM_STATUSES, type Band } from '../../models/enums.js';
 import { stableStringify, verifyPreview } from './previewToken.js';
+import { dropNonOkLlmFields } from './summaryGuard.js';
 import { runTriage } from './triageService.js';
 import { CHIP_KEYS, DURATIONS, RED_FLAG_KEYS, SEVERITIES, type TriageResult } from './types.js';
 import type { TriageInputBody } from './schema.js';
@@ -46,7 +48,7 @@ export type TriageMismatch =
   | 'MISSING_SYMPTOM'
   | 'SUGGESTION_TOO_LOW'
   | 'NOT_RULES_ONLY'
-  // Prompt 9, llmStatus OK only:
+  // Prompt 9 (every llmStatus since the Prompt 9 review):
   | 'TOKEN_REQUIRED'
   | 'TOKEN_INVALID'
   | 'TOKEN_EXPIRED'
@@ -90,44 +92,27 @@ export function compareWithRulesOnly(
   return null;
 }
 
-/**
- * The result that is stored: the client's (checked) fields, with `reasons` rebuilt
- * from the rules-only run. Prompt 9 adds reasons for approved LLM-added symptoms.
- */
-export function verifiedResult(
-  result: TriageResultBody,
-  rulesOnly: TriageResult,
-): TriageResultBody {
-  return { ...result, reasons: [...rulesOnly.reasons] };
-}
-
 export type TriageVerification =
   { ok: true; result: TriageResultBody } | { ok: false; mismatch: TriageMismatch };
 
 export interface VerifyOptions {
-  /** The token POST /triage/preview returned (required when llmStatus is OK). */
+  /** The token POST /triage/preview returned (always required, Prompt 9 review). */
   previewToken?: string | undefined;
   now?: Date;
 }
 
 /**
- * SKIPPED / FAILED: runs the rules-only pipeline (no LLM, no DB), compares, and rebuilds
- * the reasons. OK: checks the signed preview token and returns the signed result
- * (after the same rules-only floor check, as a second line of defence).
+ * Prompt 9 review: the token is required whatever the llmStatus, because llmStatus is a
+ * client field (an OK result relabelled FAILED with the rules-only fields would otherwise
+ * drop an LLM-only red flag). Checks the signature, expiry and input; the client's
+ * triageResult must equal the signed one; the signed result must also pass the
+ * rules-only floor (second line of defence). Returns the signed result to store.
  */
 export async function verifyTriageResult(
   input: TriageInputBody,
   result: TriageResultBody,
   opts: VerifyOptions = {},
 ): Promise<TriageVerification> {
-  const rulesOnly = await runTriage(input); // no extractor → LLM SKIPPED, Settings not read
-  if (result.llmStatus !== 'OK') {
-    const mismatch = compareWithRulesOnly(input, result, rulesOnly);
-    return mismatch
-      ? { ok: false, mismatch }
-      : { ok: true, result: verifiedResult(result, rulesOnly) };
-  }
-
   if (!opts.previewToken) return { ok: false, mismatch: 'TOKEN_REQUIRED' };
   const check = verifyPreview(opts.previewToken, input, opts.now ?? new Date());
   if (!check.ok) {
@@ -140,12 +125,11 @@ export async function verifyTriageResult(
     return { ok: false, mismatch };
   }
   const signed = triageResultSchema.safeParse(check.result);
-  if (!signed.success || signed.data.llmStatus !== 'OK') {
-    return { ok: false, mismatch: 'TOKEN_INVALID' };
-  }
+  if (!signed.success) return { ok: false, mismatch: 'TOKEN_INVALID' };
   if (stableStringify(signed.data) !== stableStringify(result)) {
     return { ok: false, mismatch: 'NOT_SIGNED_RESULT' };
   }
+  const rulesOnly = await runTriage(input); // no extractor → LLM SKIPPED, Settings not read
   const mismatch = compareWithRulesOnly(input, signed.data, rulesOnly);
-  return mismatch ? { ok: false, mismatch } : { ok: true, result: signed.data };
+  return mismatch ? { ok: false, mismatch } : { ok: true, result: dropNonOkLlmFields(signed.data) };
 }

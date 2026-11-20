@@ -8,6 +8,7 @@ import { keywordCheck } from './keywords.js';
 import { detectRedFlags, redFlagReason } from './redFlags.js';
 import { applyRules } from './rules.js';
 import { llmExtractionSchema } from './schema.js';
+import { checkSummary, dropNonOkLlmFields } from './summaryGuard.js';
 import {
   CHIP_KEYS,
   RED_FLAG_KEYS,
@@ -128,7 +129,19 @@ export async function runTriage(
     llmSymptoms,
   });
 
-  return {
+  // 7. summary guard: drop a summary that names anything the patient didn't say.
+  let summaryEn: string | undefined;
+  let llmRaw = llm.status !== 'SKIPPED' ? llm.raw : undefined;
+  const summary = llm.status === 'OK' ? llm.data.summary_en.trim() : '';
+  if (summary) {
+    const check = checkSummary(summary, { chips: input.chips, freeText });
+    if (check.ok) summaryEn = summary;
+    else if (llmRaw && typeof llmRaw === 'object' && !Array.isArray(llmRaw)) {
+      llmRaw = { ...llmRaw, summaryDropped: check.unsupported };
+    }
+  }
+
+  return dropNonOkLlmFields<TriageResult>({
     chips: [...input.chips],
     ...(freeText ? { freeText } : {}),
     duration: input.duration,
@@ -139,8 +152,8 @@ export async function runTriage(
     suggestedBand: band,
     confidence,
     llmStatus: llm.status,
-    ...(llm.status !== 'SKIPPED' && llm.raw !== undefined ? { llmRaw: llm.raw } : {}),
-    ...(llm.status === 'OK' && llm.data.summary_en ? { summaryEn: llm.data.summary_en } : {}),
+    ...(llmRaw !== undefined ? { llmRaw } : {}),
+    ...(summaryEn ? { summaryEn } : {}),
     ms: Math.round(performance.now() - t0),
-  };
+  });
 }

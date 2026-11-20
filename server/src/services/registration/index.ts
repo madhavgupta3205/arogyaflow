@@ -28,7 +28,7 @@ export const registerBodySchema = z.object({
   finalBand: z.enum(BANDS),
   changeReason: reason.optional(),
   redFlagOverrideReason: reason.optional(),
-  /** Prompt 9: the signed token from POST /triage/preview (required when llmStatus is OK). */
+  /** Prompt 9: the signed token from POST /triage/preview (always required, Prompt 9 review). */
   previewToken: previewTokenSchema,
 });
 export type RegisterBody = z.infer<typeof registerBodySchema>;
@@ -49,7 +49,7 @@ const MISMATCH_MESSAGES: Record<TriageMismatch, string> = {
   MISSING_SYMPTOM: 'triageResult is missing a symptom found by the rules',
   SUGGESTION_TOO_LOW: 'triageResult suggests a lower band than the rules',
   NOT_RULES_ONLY: 'Without the LLM, triageResult must equal the rules-only result',
-  TOKEN_REQUIRED: 'previewToken is required when llmStatus is OK; run the preview again',
+  TOKEN_REQUIRED: 'previewToken is required; run the preview again',
   TOKEN_INVALID: 'previewToken is not valid; run the preview again',
   TOKEN_EXPIRED: 'The triage preview has expired; run the preview again',
   TOKEN_INPUT_MISMATCH: 'triageInput differs from the signed preview; run the preview again',
@@ -64,8 +64,8 @@ function mismatchCode(m: TriageMismatch): string {
 }
 
 /**
- * Verifies the client's triageResult and returns the one to store: server-built reasons
- * without the LLM, the signed preview result with it (Prompt 9).
+ * Verifies the client's triageResult and returns the one to store: always the signed
+ * preview result (Prompt 9 review: the token is required for every llmStatus).
  */
 async function checkTriage(
   body: {

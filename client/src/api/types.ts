@@ -296,7 +296,7 @@ export interface RegisterBody {
   finalBand: Band;
   changeReason?: string;
   redFlagOverrideReason?: string;
-  /** The preview's signed token; the server requires it when llmStatus is OK. */
+  /** The preview's signed token; the server requires it for every llmStatus. */
   previewToken?: string;
 }
 
