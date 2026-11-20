@@ -26,9 +26,11 @@ export const qk = {
   diagnostics: ['diagnostics'] as const,
   worklist: ['diagnostics', 'worklist'] as const,
   completedToday: (category: string) => ['diagnostics', 'completed', category] as const,
-  // Fusion (Prompt 10): the fused PNG of one visit.
+  // Fusion (Prompt 10): the fused PNG of one visit, cached per run (a re-run is a new key,
+  // so an older image can never show next to newer originals).
   fusionImages: ['fusion-image'] as const,
-  fusionImage: (visitId: string) => ['fusion-image', visitId] as const,
+  fusionImagesOf: (visitId: string) => ['fusion-image', visitId] as const,
+  fusionImage: (visitId: string, runId: string | null) => ['fusion-image', visitId, runId] as const,
 };
 
 export const STAFF_EVENTS = [
@@ -77,10 +79,22 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
       return [
         qk.visits,
         qk.diagnostics,
-        typeof visitId === 'string' ? qk.fusionImage(visitId) : qk.fusionImages,
+        typeof visitId === 'string' ? qk.fusionImagesOf(visitId) : qk.fusionImages,
       ];
     }
   }
+}
+
+/**
+ * Query keys to remove (not just mark stale) for one event: when a visit's fusion goes to
+ * PENDING (or FAILED) its fused image is gone or being replaced, so the cached copy is
+ * dropped and can't be shown again while the new run is in progress.
+ */
+export function keysToRemoveForEvent(event: StaffEvent, payload: unknown): (readonly unknown[])[] {
+  if (event !== 'fusion:changed') return [];
+  const p = payload as { visitId?: unknown; fusionStatus?: unknown } | null;
+  if (p?.fusionStatus === 'READY') return [];
+  return [typeof p?.visitId === 'string' ? qk.fusionImagesOf(p.visitId) : qk.fusionImages];
 }
 
 /** §15 rooms the Staff Desk joins. */

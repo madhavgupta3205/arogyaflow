@@ -7,6 +7,7 @@ import { Visit } from '../models/Visit.js';
 import { runHousekeeping } from '../services/housekeeping/housekeeping.js';
 import {
   PDF,
+  pngDeclaring,
   PNG,
   app,
   at,
@@ -215,6 +216,14 @@ describe('flow 2: order tests → upload → reports ready → check-in → revi
     const tooBig = await upload(oid, big, 'big.pdf');
     expect(tooBig.status).toBe(413);
     expect(tooBig.body.error.code).toBe('FILE_TOO_LARGE');
+
+    // A 46-byte PNG declaring 20000×20000 pixels (decompression bomb) is refused too.
+    const bomb = await upload(oid, pngDeclaring(20000, 20000), 'bomb.png');
+    expect(bomb.status).toBe(400);
+    expect(bomb.body.error).toMatchObject({
+      code: 'IMAGE_TOO_LARGE',
+      message: 'bomb.png is 20000×20000 pixels; images must be at most 4096×4096',
+    });
 
     expect((await upload(oid, PDF, 'r.pdf', h.tokens.m1)).status).toBe(403); // technicians only
     expect((await Visit.findById(id).lean())!.status).toBe('TESTS_PENDING');

@@ -16,7 +16,9 @@ export const HISTORY_LIMIT = 20;
  * §17.5 GET /visits/:id — visit + patient + tests, and the patient's other visits
  * (history) only when `withHistory` (§4.2 "view patient history" is DOCTOR only).
  * §17 addition (Prompt 10): `fusionSources`, the MRI and PET files the fusion uses (§9.5),
- * so the viewer shows exactly the fused pair; null when there is no pair (E22).
+ * so the viewer shows exactly the fused pair; null when there is no pair (E22). When READY
+ * these are the files stored with the result (`fusion.sources`), never a newer upload;
+ * otherwise the current pair (the one PENDING is fusing / a re-run would use).
  */
 export async function getVisitDetail(id: string, withHistory: boolean) {
   if (!Types.ObjectId.isValid(id)) throw new HttpError(404, 'NOT_FOUND', 'Visit not found');
@@ -40,7 +42,10 @@ export async function getVisitDetail(id: string, withHistory: boolean) {
     visit,
     patient,
     tests,
-    fusionSources: pickFusionPair(tests),
+    fusionSources:
+      visit.fusionStatus === 'READY' && visit.fusion?.sources
+        ? visit.fusion.sources
+        : pickFusionPair(tests),
     ...(history ? { history, historyTests } : {}),
   };
 }

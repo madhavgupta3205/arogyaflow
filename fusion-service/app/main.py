@@ -27,10 +27,55 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .fusers import AVERAGE_NAME, MODEL_NAME, SwinFusionFuser, average_fuse, pick_device
 from .metrics import all_metrics
-from .preprocess import ImageError, decode_image, encode_png, prepare_pair, recombine
+from .preprocess import MAX_BYTES, ImageError, decode_image, encode_png, prepare_pair, recombine
 
 log = logging.getLogger("fusion")
 METHODS = ("model", "average")
+# Two images of at most MAX_BYTES each plus the multipart framing and the method field.
+MAX_BODY = 2 * MAX_BYTES + 64 * 1024
+
+
+class BodyTooLarge(Exception):
+    pass
+
+
+def _limited(receive, cap: int):
+    """Wrap an ASGI receive so the body stops being read (and spooled) past `cap` bytes."""
+    seen = 0
+
+    async def wrapped():
+        nonlocal seen
+        message = await receive()
+        if message["type"] == "http.request":
+            seen += len(message.get("body", b""))
+            if seen > cap:
+                raise BodyTooLarge()
+        return message
+
+    return wrapped
+
+
+def _too_large_part(field: str) -> JSONResponse:
+    return _error(400, "FILE_TOO_LARGE", f"{field}: the file is larger than 10 MB.")
+
+
+async def _read_form(form) -> tuple[str, dict[str, bytes]] | JSONResponse:
+    """method + the two images; each part's size is checked before it is read."""
+    method = form.get("method") or "model"
+    if not isinstance(method, str) or method not in METHODS:
+        return _error(400, "BAD_METHOD", "method must be 'model' or 'average'.")
+    files: dict[str, bytes] = {}
+    for field in ("mri", "pet"):
+        item = form.get(field)
+        if item is None or isinstance(item, str):
+            return _error(400, "MISSING_FILE", f"Missing {field}. Send both mri and pet images.")
+        if item.size is not None and item.size > MAX_BYTES:
+            return _too_large_part(field)
+        data = await item.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES:
+            return _too_large_part(field)
+        files[field] = data
+    return method, files
 
 
 class Fuser(Protocol):
@@ -87,16 +132,22 @@ def create_app(fuser_factory: Callable[[], Fuser | None] = _default_factory) -> 
 
     @app.post("/fuse")
     async def fuse(request: Request):
-        form = await request.form()
-        method = form.get("method") or "model"
-        if not isinstance(method, str) or method not in METHODS:
-            return _error(400, "BAD_METHOD", "method must be 'model' or 'average'.")
-        files = {}
-        for field in ("mri", "pet"):
-            item = form.get(field)
-            if item is None or isinstance(item, str):
-                return _error(400, "MISSING_FILE", f"Missing {field}. Send both mri and pet images.")
-            files[field] = await item.read()
+        # Size limits before anything is read in full: the declared length, then a hard
+        # cap while the multipart body streams in, then each part's size before .read().
+        declared = request.headers.get("content-length")
+        if declared is not None and declared.isdigit() and int(declared) > MAX_BODY:
+            return _error(413, "REQUEST_TOO_LARGE", "Send two images of at most 10 MB each.")
+        try:
+            form = await Request(request.scope, _limited(request.receive, MAX_BODY)).form()
+        except BodyTooLarge:
+            return _error(413, "REQUEST_TOO_LARGE", "Send two images of at most 10 MB each.")
+        try:
+            parsed = await _read_form(form)
+        finally:
+            await form.close()  # removes any spooled temp files
+        if isinstance(parsed, JSONResponse):
+            return parsed
+        method, files = parsed
 
         fuser: Fuser | None = request.app.state.fuser
         if method == "model" and fuser is None:

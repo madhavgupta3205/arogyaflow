@@ -2,7 +2,12 @@ import * as React from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
 import { getToken } from '@/lib/auth';
-import { keysForEvent, STAFF_EVENTS, type StaffEvent } from '@/lib/socket-invalidation';
+import {
+  keysForEvent,
+  keysToRemoveForEvent,
+  STAFF_EVENTS,
+  type StaffEvent,
+} from '@/lib/socket-invalidation';
 
 export interface LiveOptions {
   /** Send the staff JWT (default). Public pages (patient, TV) pass false. */
@@ -43,6 +48,9 @@ export function useLiveUpdates(rooms: readonly string[], opts: LiveOptions = {})
     socket.on('connect_error', () => setConnected(false));
     for (const event of STAFF_EVENTS) {
       socket.on(event, (payload: unknown) => {
+        for (const queryKey of keysToRemoveForEvent(event, payload)) {
+          qc.removeQueries({ queryKey });
+        }
         for (const queryKey of keysForEvent(event, payload)) {
           void qc.invalidateQueries({ queryKey });
         }

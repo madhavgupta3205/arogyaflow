@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import en from '@/i18n/en.json';
 import {
   METRIC_KEYS,
@@ -18,6 +19,7 @@ import {
   zoomOut,
   type FusionRowSource,
 } from './fusion';
+import { keysForEvent, keysToRemoveForEvent, qk } from './socket-invalidation';
 
 describe('fusionView', () => {
   it('maps §10.4 statuses; NOT_APPLICABLE → none (E22)', () => {
@@ -103,6 +105,51 @@ describe('image paths (never a token in the URL)', () => {
     expect(p).toEqual({ mri: '/files/v1/o1/a.png', pet: '/files/v1/o2/b.jpg' });
     expect(sourcePaths('v1', null)).toEqual({ mri: null, pet: null });
     expect(fusedImagePath('v1')).toBe('/fusion/v1/image');
+    expect(fusedImagePath('v1', 'r 1')).toBe('/fusion/v1/image?run=r%201');
+    expect(fusedImagePath('v1', null)).toBe('/fusion/v1/image');
+  });
+});
+
+describe('fused image cache (re-run never shows the old image)', () => {
+  it('each run has its own key under the visit prefix', () => {
+    const a = qk.fusionImage('v1', 'run-a');
+    const b = qk.fusionImage('v1', 'run-b');
+    expect(a).not.toEqual(b);
+    expect(a.slice(0, 2)).toEqual(qk.fusionImagesOf('v1'));
+  });
+
+  it('PENDING and FAILED remove the cached image; READY only refetches', () => {
+    for (const fusionStatus of ['PENDING', 'FAILED'] as const) {
+      expect(keysToRemoveForEvent('fusion:changed', { visitId: 'v1', fusionStatus })).toEqual([
+        ['fusion-image', 'v1'],
+      ]);
+    }
+    expect(
+      keysToRemoveForEvent('fusion:changed', { visitId: 'v1', fusionStatus: 'READY' }),
+    ).toEqual([]);
+    expect(keysToRemoveForEvent('tests:changed', { visitId: 'v1' })).toEqual([]);
+    expect(keysToRemoveForEvent('fusion:changed', null)).toEqual([['fusion-image']]);
+    expect(keysForEvent('fusion:changed', { visitId: 'v1', fusionStatus: 'READY' })).toContainEqual(
+      ['fusion-image', 'v1'],
+    );
+  });
+
+  it('with a real QueryClient: a re-run has no cached image to show', async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(qk.fusionImage('v1', 'run-a'), 'data:image/png;base64,OLD');
+    qc.setQueryData(qk.fusionImage('v2', 'run-x'), 'data:image/png;base64,OTHER');
+    // fusion:changed PENDING for v1 (a newer MRI/PET arrived) → removed.
+    for (const queryKey of keysToRemoveForEvent('fusion:changed', {
+      visitId: 'v1',
+      fusionStatus: 'PENDING',
+    })) {
+      qc.removeQueries({ queryKey });
+    }
+    expect(qc.getQueryData(qk.fusionImage('v1', 'run-a'))).toBeUndefined();
+    expect(qc.getQueryData(qk.fusionImage('v2', 'run-x'))).toBe('data:image/png;base64,OTHER');
+    // Even if the PENDING event was missed, READY carries a new run id → a new, empty key.
+    qc.setQueryData(qk.fusionImage('v1', 'run-a'), 'data:image/png;base64,OLD');
+    expect(qc.getQueryData(qk.fusionImage('v1', 'run-b'))).toBeUndefined();
   });
 });
 

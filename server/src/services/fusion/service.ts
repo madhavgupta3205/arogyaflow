@@ -25,6 +25,8 @@ import { FUSION_TESTS, isFusionTest, pickFusionPair, type FusionPair } from './p
  * once even when two uploads finish together. Every change emits `fusion:changed` (§15).
  * A failure of any kind (service down, timeout, bad answer, missing file) is FAILED (E21);
  * uploads and the rest of the server never wait for fusion.
+ * READY stores the fused pair (`fusion.sources`) and a `runId`; an upload that lands while
+ * PENDING is picked up by a follow-up run, so the result always ends on the newest pair.
  */
 
 export const FUSED_FILENAME = 'fusion.png';
@@ -151,6 +153,9 @@ export async function executeFusion(
             metrics: result.metrics,
             model: result.model,
             ms: Math.round(result.ms),
+            runId: new Types.ObjectId().toString(),
+            // What was actually fused; GET /visits/:id shows these originals next to it.
+            sources: { mri: pair.mri, pet: pair.pet },
           },
         },
       },
@@ -176,6 +181,37 @@ export async function executeFusion(
   }
 }
 
+export function samePair(a: FusionPair, b: FusionPair): boolean {
+  const same = (x: FusionPair['mri'], y: FusionPair['mri']) =>
+    x.orderId === y.orderId && x.filename === y.filename;
+  return same(a.mri, b.mri) && same(a.pet, b.pet);
+}
+
+/** Safety stop for the follow-up loop below (each round needs a newer upload). */
+const MAX_FOLLOW_UPS = 5;
+
+/**
+ * Execute, then reload the pair: an MRI/PET upload that landed while the visit was
+ * PENDING couldn't claim it, so if the current pair differs from the one just fused the
+ * visit is claimed again (auto) and fused with the newest pair. Ends when the pair is
+ * unchanged, or another run holds the claim (that run does the same check).
+ */
+async function executeUntilCurrent(
+  visit: LeanVisit,
+  pair: FusionPair,
+): Promise<'READY' | 'FAILED'> {
+  let result = await executeFusion(visit, pair);
+  for (let i = 0; i < MAX_FOLLOW_UPS; i++) {
+    const latest = await loadFusionPair(visit._id);
+    if (!latest || samePair(latest, pair)) break;
+    const claimed = await claimFusion(visit._id, 'auto');
+    if (!claimed) break;
+    [visit, pair] = [claimed, latest];
+    result = await executeFusion(visit, pair);
+  }
+  return result;
+}
+
 /** Claim + execute. Returns the final status, or null when there's no pair or no claim. */
 export async function runFusion(
   visitId: Types.ObjectId | string,
@@ -185,7 +221,7 @@ export async function runFusion(
   if (!pair) return null; // E22: only MRI or only PET → stays NOT_APPLICABLE
   const claimed = await claimFusion(visitId, trigger);
   if (!claimed) return null;
-  return executeFusion(claimed, pair);
+  return executeUntilCurrent(claimed, pair);
 }
 
 /**
@@ -204,7 +240,12 @@ export function maybeTriggerFusion(visitId: Types.ObjectId | string, testKey: st
 
 /** Manual re-run (§17.8, E21): the claim is awaited so the caller can answer 409; the run isn't. */
 export function startFusionRun(visit: LeanVisit, pair: FusionPair): void {
-  void track(executeFusion(visit, pair));
+  void track(
+    executeUntilCurrent(visit, pair).catch((err: unknown) => {
+      console.warn(`Fusion run failed for visit ${visit._id.toString()}:`, err);
+      return null;
+    }),
+  );
 }
 
 /**

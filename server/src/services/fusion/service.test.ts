@@ -9,6 +9,7 @@ import type { OutboundEvent } from '../../socket/events.js';
 import {
   JPG,
   PNG,
+  get,
   post,
   setupApiHospital,
   useApiClock,
@@ -28,13 +29,14 @@ import { httpFusionClient } from './client.js';
 import {
   claimFusion,
   failStalePendingFusion,
+  maybeTriggerFusion,
   runFusion,
   setFusionClient,
   settleFusion,
 } from './service.js';
 
 useMemoryMongo();
-useApiClock();
+const clock = useApiClock();
 const uploadsDir = useTempUploads();
 const events = useRecordedEvents();
 const fake = useFakeFusion();
@@ -286,5 +288,132 @@ describe('re-runs and claims', () => {
     expect(await status(v.visitId)).toBe('FAILED');
     expect(fusionEvents().at(-1)!.payload).toEqual({ visitId: v.visitId, fusionStatus: 'FAILED' });
     expect(await failStalePendingFusion()).toBe(0);
+  });
+});
+
+describe('the fused pair is the newest pair (review finding)', () => {
+  /** A further ORDERED MRI/PET order on the visit, as when tests are ordered again (E18). */
+  async function reorder(visitId: string, testKey: 'MRI' | 'PET') {
+    await Visit.updateOne({ _id: visitId }, { $set: { status: 'TESTS_PENDING' } });
+    const o = await TestOrder.create({
+      visitId,
+      testKey,
+      category: 'RADIOLOGY',
+      locationCode: testKey === 'MRI' ? 'R-2' : 'R-3',
+      status: 'ORDERED',
+      orderedBy: h.m1.userId,
+      orderedAt: clock.get(),
+      token: 'M-001',
+    });
+    return o._id.toString();
+  }
+  const minutes = (n: number) => new Date(clock.get().getTime() + n * 60_000);
+
+  it('READY stores the fused orders and GET /visits/:id returns them as fusionSources', async () => {
+    const v = await completePair();
+    const visit = (await Visit.findById(v.visitId).lean())!;
+    expect(visit.fusion!.sources).toMatchObject({
+      mri: { orderId: v.orders.MRI, mimeType: 'image/png' },
+      pet: { orderId: v.orders.PET, mimeType: 'image/png' },
+    });
+    expect(visit.fusion!.runId).toMatch(/^[0-9a-f]{24}$/);
+    const detail = (await get(`/visits/${v.visitId}`, h.tokens.m1)).body;
+    expect(detail.fusionSources).toEqual(visit.fusion!.sources);
+  });
+
+  it('a PET upload that lands while PENDING is fused next: READY ends on newest MRI + newest PET', async () => {
+    const v = await completePair(); // MRI1 + PET1 → READY
+    const firstRun = (await Visit.findById(v.visitId).lean())!.fusion!.runId;
+    const mri2 = await reorder(v.visitId, 'MRI');
+    const pet2 = await reorder(v.visitId, 'PET');
+    const MRI2 = Buffer.concat([PNG, Buffer.from(' mri v2')]);
+    const PET2 = Buffer.concat([PNG, Buffer.from(' pet v2')]);
+
+    // MRI2 lands → fusion of MRI2 + PET1 starts and is held inside the fake.
+    fake.set({ kind: 'gate' });
+    clock.set(minutes(10));
+    expect((await uploadResult(h.tokens.tech, mri2, [[MRI2, 'mri2.png']])).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await status(v.visitId)).toBe('PENDING');
+
+    // PET2 lands while PENDING: its own trigger can't claim.
+    clock.set(minutes(10));
+    expect((await uploadResult(h.tokens.tech, pet2, [[PET2, 'pet2.png']])).status).toBe(200);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fake.calls).toHaveLength(2); // the first pair + the held MRI2 + PET1 run
+
+    fake.set({ kind: 'ok' });
+    fake.release();
+    await settleFusion();
+
+    // The held run finished with an old PET, so the visit was fused again.
+    expect(fake.calls).toHaveLength(3);
+    expect(fake.calls[1]!.pet.buffer.equals(PET_PNG)).toBe(true);
+    expect(fake.calls[2]!.mri.buffer.equals(MRI2)).toBe(true);
+    expect(fake.calls[2]!.pet.buffer.equals(PET2)).toBe(true);
+
+    const visit = (await Visit.findById(v.visitId).lean())!;
+    expect(visit.fusionStatus).toBe('READY');
+    expect(visit.fusion!.sources!.mri.orderId).toBe(mri2);
+    expect(visit.fusion!.sources!.pet.orderId).toBe(pet2);
+    expect(visit.fusion!.runId).not.toBe(firstRun);
+    const detail = (await get(`/visits/${v.visitId}`, h.tokens.m1)).body;
+    expect(detail.fusionSources.mri.orderId).toBe(mri2);
+    expect(detail.fusionSources.pet.orderId).toBe(pet2);
+    expect(fusionEvents().map((e) => e.payload.fusionStatus)).toEqual([
+      'PENDING',
+      'READY',
+      'PENDING',
+      'READY',
+      'PENDING',
+      'READY',
+    ]);
+  });
+
+  it('READY keeps showing the fused files even after a newer upload, until it is re-fused', async () => {
+    const v = await completePair();
+    // A newer PET exists but (e.g. the trigger was lost) the stored result is still the old pair.
+    const pet2 = await reorder(v.visitId, 'PET');
+    await TestOrder.updateOne(
+      { _id: pet2 },
+      {
+        $set: {
+          status: 'COMPLETED',
+          completedAt: minutes(5),
+          files: [{ path: 'p2.png', mimeType: 'image/png', originalName: 'p2.png', size: 9 }],
+        },
+      },
+    );
+    const detail = (await get(`/visits/${v.visitId}`, h.tokens.m1)).body;
+    expect(detail.fusionSources.pet.orderId).toBe(v.orders.PET); // what the image shows
+  });
+
+  it('the follow-up stops when the pair is unchanged (one call per upload)', async () => {
+    await completePair();
+    expect(fake.calls).toHaveLength(1);
+  });
+
+  it('the follow-up runs whatever the outcome; its failure is FAILED as usual', async () => {
+    const v = await completePair();
+    const pet2 = await reorder(v.visitId, 'PET');
+    fake.set({ kind: 'gate' });
+    const held = runFusion(v.visitId, 'auto'); // re-fuse the same pair, held in the fake
+    await new Promise((r) => setTimeout(r, 20));
+    clock.set(minutes(10));
+    expect(
+      (
+        await uploadResult(h.tokens.tech, pet2, [
+          [Buffer.concat([PNG, Buffer.from(' p2')]), 'p2.png'],
+        ])
+      ).status,
+    ).toBe(200);
+    maybeTriggerFusion(v.visitId, 'PET'); // also refused: PENDING
+    fake.set({ kind: 'throw' });
+    fake.release();
+    // The held run ends READY on the old pair, the follow-up fuses the new pair and fails.
+    expect(await held).toBe('FAILED');
+    await settleFusion();
+    expect(fake.calls).toHaveLength(3);
+    expect(await status(v.visitId)).toBe('FAILED');
   });
 });

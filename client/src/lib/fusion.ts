@@ -103,9 +103,13 @@ export function sourcePaths(
   };
 }
 
-/** §17.8 fused PNG route (DOCTOR). */
-export function fusedImagePath(visitId: string): string {
-  return `/fusion/${encodeURIComponent(visitId)}/image`;
+/**
+ * §17.8 fused PNG route (DOCTOR). With the run id the server answers only for that run, so
+ * the image cached under a run's key is always that run's image.
+ */
+export function fusedImagePath(visitId: string, runId?: string | null): string {
+  const base = `/fusion/${encodeURIComponent(visitId)}/image`;
+  return runId ? `${base}?run=${encodeURIComponent(runId)}` : base;
 }
 
 // ---- Diagnostics Desk "Fusion today" (§11.4) ----

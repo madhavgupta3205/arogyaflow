@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { JPG, PDF, PNG } from '../../test/apiFixtures.js';
-import { MAX_FILE_BYTES, detectFileType, validateUploads } from './files.js';
+import { JPG, PDF, PNG, jpegDeclaring, pngDeclaring } from '../../test/apiFixtures.js';
+import {
+  MAX_FILE_BYTES,
+  MAX_IMAGE_SIDE,
+  detectFileType,
+  imageDimensions,
+  validateUploads,
+} from './files.js';
 import { compareWorklist } from './worklist.js';
 
 const f = (buffer: Buffer, size = buffer.length, originalname = 'r') => ({
@@ -47,6 +53,43 @@ describe('§9.5 upload checks (pure)', () => {
       ok: false,
       status: 413,
     });
+  });
+});
+
+describe('E23 image size from the header (decompression bomb)', () => {
+  it('reads PNG and JPEG dimensions without decoding', () => {
+    expect(imageDimensions(pngDeclaring(300, 200), 'png')).toEqual({ width: 300, height: 200 });
+    expect(imageDimensions(pngDeclaring(20000, 20000), 'png')).toEqual({
+      width: 20000,
+      height: 20000,
+    });
+    expect(imageDimensions(jpegDeclaring(340, 120), 'jpg')).toEqual({ width: 340, height: 120 });
+    // Headers that can't be read.
+    expect(imageDimensions(PNG, 'png')).toBeNull();
+    expect(imageDimensions(JPG, 'jpg')).toBeNull();
+    expect(imageDimensions(PDF, 'pdf')).toBeNull();
+  });
+
+  it('a small PNG declaring 20000×20000 is refused at upload with a clear message', () => {
+    const bomb = pngDeclaring(20000, 20000);
+    expect(bomb.length).toBeLessThan(100);
+    expect(validateUploads([f(bomb, bomb.length, 'scan.png')], 'RADIOLOGY')).toEqual({
+      ok: false,
+      status: 400,
+      code: 'IMAGE_TOO_LARGE',
+      message: 'scan.png is 20000×20000 pixels; images must be at most 4096×4096',
+    });
+  });
+
+  it('one side over the limit is refused (JPEG and LAB too); exactly the limit is fine', () => {
+    const wide = jpegDeclaring(MAX_IMAGE_SIDE + 1, 10);
+    expect(validateUploads([f(wide)], 'RADIOLOGY')).toMatchObject({ code: 'IMAGE_TOO_LARGE' });
+    expect(validateUploads([f(pngDeclaring(10, MAX_IMAGE_SIDE + 1))], 'LAB')).toMatchObject({
+      code: 'IMAGE_TOO_LARGE',
+    });
+    expect(
+      validateUploads([f(pngDeclaring(MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))], 'RADIOLOGY'),
+    ).toMatchObject({ ok: true });
   });
 });
 

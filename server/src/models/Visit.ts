@@ -37,6 +37,15 @@ const notesSchema = new Schema(
   { _id: false },
 );
 
+const fusionSourceSchema = new Schema(
+  {
+    orderId: { type: String, required: true },
+    filename: { type: String, required: true },
+    mimeType: { type: String, required: true },
+  },
+  { _id: false },
+);
+
 const fusionSchema = new Schema(
   {
     imagePath: { type: String, required: true },
@@ -48,6 +57,19 @@ const fusionSchema = new Schema(
     },
     model: String,
     ms: Number,
+    /** Unique per run: the client keys the fused-image cache on it, so a re-run never
+     *  shows an older image (a timestamp could repeat under the demo/test clock). */
+    runId: String,
+    /** The exact MRI and PET files this image was fused from (§9.5 "first image"). */
+    sources: {
+      type: new Schema(
+        {
+          mri: { type: fusionSourceSchema, required: true },
+          pet: { type: fusionSourceSchema, required: true },
+        },
+        { _id: false },
+      ),
+    },
   },
   { _id: false },
 );

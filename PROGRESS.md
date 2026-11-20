@@ -135,6 +135,15 @@
   - **Screenshots** (`e2e/fusion-shots.spec.ts`, 1366×768), reviewed twice against arogya-ui §1/§6. Fixed after the first pass: Technical details was a card inside the fusion card (now a full-width section with a top divider); the slider used brand teal (now neutral); the zoom readout was cramped; the slider block floated mid-row (now top-aligned with the Blend panel); the Fusion today caption claimed "both completed today".
   - **Tests:** 37 pytest (`npm run test:fusion`), 675 server (46 new: pair, client, service with a fake client incl. timeout / closed port / concurrent claim / E18 / stale PENDING, routes incl. permissions and the §17 additions), 324 client (18 new), 31 e2e (2 new: `fusion.spec.ts` with a real AANLIB pair, `fusion-shots.spec.ts`; doctor-view, diagnostics and diagnostics-shots updated).
 
+- **Prompt 10 review fixes (2026-11-21):**
+  1. **Decompression bomb:** the service reads width/height from the PNG IHDR / JPEG SOF header before decoding and refuses > 4096×4096 (`400 IMAGE_TOO_LARGE`) or an unreadable header. The body is capped while it streams (`413 REQUEST_TOO_LARGE`; Content-Length checked first) and each part's size is checked before it is read (`400 FILE_TOO_LARGE`). The server's upload check (E23) refuses the same: "scan.png is 20000×20000 pixels; images must be at most 4096×4096".
+  2. **Wrong pair fused:** READY stores `fusion.sources` (the fused orders/files) and a `runId`; `GET /visits/:id` returns `fusionSources` from them when READY. After every run the pair is reloaded; if an upload landed while PENDING, the visit is claimed again and fused with the newest pair (`executeUntilCurrent`, max 5 follow-ups).
+  3. **Stale fused image:** the client caches the fused PNG per run (`['fusion-image', visitId, runId]`, fetched with `?run=`), and `fusion:changed` PENDING/FAILED removes the visit's cached images (`keysToRemoveForEvent`).
+  4. **Non-square images:** each image is padded to a centred black square before the 256×256 resize (no stretching). The viewer already used identical square wells; the fit is now explicit (`object-contain object-center`) and tested.
+  - Fixes 2–4 were checked by reverting each one: its new test fails without it (fix 1's tests block decoding outright).
+  - **Smoke test, real SwinFusion** (MPS, `npm run dev`): pair 25015 through the API → READY 2.3 s after the uploads; `ms` 2188; EN 4.62 bits, SSIM 0.249, MI 2.91 bits, Qabf 0.842 (unchanged: the pair is square); `sources` = the uploaded orders. Direct `/fuse`: 1.72–1.73 s. A 20000×20000 PNG header → 400 IMAGE_TOO_LARGE from the live service.
+  - **Tests:** 50 pytest (13 new), 684 server (9 new), 327 client (3 new), 32 e2e (`fusion-rerun.spec.ts`: the old image never appears during a re-run; a 256×128 pair lines up in the viewer).
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -298,6 +307,7 @@
   - `GET /visits/:id`: **`fusionSources`** `{ mri: {orderId, filename, mimeType}, pet: {…} } | null` (from `pickFusionPair`), so the viewer shows exactly the fused pair.
   - `GET /tests/completed-today` items: **`fusionStatus`** (the visit's), for the §11.4 chip.
   - `GET /api/health`: **`fusionMethod: 'model' | 'average'`**.
+- **Additions (Prompt 10 review fixes, 2026-11-21):** §16 `Visit.fusion` gains **`runId`** and **`sources`** `{mri, pet}`. `GET /fusion/:visitId/image?run=<runId>` (optional; a replaced run → 404 `FUSION_RUN_REPLACED`). New error codes: upload 400 `IMAGE_TOO_LARGE`; fusion service 400 `IMAGE_TOO_LARGE`, 413 `REQUEST_TOO_LARGE`. The 4096 px limit is a constant on both sides (`MAX_IMAGE_SIDE` / `MAX_SIDE`), like the 10 MB limit, not a Settings value: the Python service can't read Settings.
   - §17.8 error codes: 409 `FUSION_NOT_FAILED`, 409 `NO_FUSION_PAIR`, 404 `FUSION_NOT_READY`.
 
 ## Known issues
@@ -333,7 +343,9 @@
 - The fusion service runs one inference at a time; a burst of pairs queues (≈ 2 s each on MPS), well inside the 60 s timeout for a demo.
 - "Fusion started" names the token only when today's radiology list already has the visit (it normally does: the MRI row). Otherwise the toast has no token.
 - The fusion viewer's drag-to-pan is mouse/touch only; keyboard users have the zoom buttons and Reset (no arrow-key pan).
-- The fused image of a re-run visit is cached under one key per visit and refetched on `fusion:changed`; a doctor who keeps the page open through a server restart sees FAILED (stale PENDING) and can re-run.
+- A doctor who keeps the page open through a server restart sees FAILED (stale PENDING) and can re-run.
+- The upload check lets through an image whose header it can't read (the old test fixtures are such files); only the browser shows it, and the fusion service refuses it (UNREADABLE_IMAGE).
+- The fused PNG keeps one file name per visit. A `?run=` request that passed the check just as a newer run replaced the file could get the newer image under the old key (very narrow; the next visit refetch corrects it).
 - Seeded Kamla Devi's Blood Sugar order (16 Nov) is on the worklist as "3 d 9 h", because her visit is still TESTS_PENDING.
 - A success toast after Mark completed briefly covers the right end of the filter row (top-right toasts, 5 s).
 - The LLM can invent details: false red flags (llama3.2:3b 7 in 30, e.g. POISONING / SELF_HARM on a snake bite), CHEST_PAIN for "sir dard" (qwen). Red flags only raise urgency and staff confirm every one (§8.9).

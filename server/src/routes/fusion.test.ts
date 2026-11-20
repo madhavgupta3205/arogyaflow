@@ -105,6 +105,15 @@ describe('GET /fusion/:visitId/image', () => {
     expect((res.body as Buffer).equals(FUSED_PNG)).toBe(true);
   });
 
+  it('?run= serves only that run; a replaced run is 404 FUSION_RUN_REPLACED', async () => {
+    const v = await pair();
+    const run = (await Visit.findById(v.visitId).lean())!.fusion!.runId!;
+    expect((await binary(`/fusion/${v.visitId}/image?run=${run}`, h.tokens.n1)).status).toBe(200);
+    const old = await get(`/fusion/${v.visitId}/image?run=0123456789abcdef01234567`, h.tokens.n1);
+    expect(old.status).toBe(404);
+    expect(old.body.error.code).toBe('FUSION_RUN_REPLACED');
+  });
+
   it('TECHNICIAN and STAFF 403; no token 401', async () => {
     const v = await pair();
     expect((await get(`/fusion/${v.visitId}/image`, h.tokens.tech)).status).toBe(403);

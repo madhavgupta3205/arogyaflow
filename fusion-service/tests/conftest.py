@@ -34,3 +34,36 @@ def dataset_pair() -> tuple[bytes, bytes] | None:
     if not (mri.exists() and pet.exists()):
         return None
     return mri.read_bytes(), pet.read_bytes()
+
+
+def png_declaring(width: int, height: int) -> bytes:
+    """A tiny, well-formed PNG whose header declares width x height (8-bit grayscale)."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
+    idat = zlib.compress(b"\x00" * (width + 1) * 4)  # a few rows only; a decoder would fail later
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
+
+
+def jpeg_declaring(width: int, height: int) -> bytes:
+    """SOI + APP0 + SOF0 declaring width x height (no scan data)."""
+    import struct
+
+    app0 = b"\xff\xe0" + struct.pack(">H", 16) + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+    sof0 = b"\xff\xc0" + struct.pack(">HBHHB", 11, 8, height, width, 1) + b"\x01\x11\x00"
+    return b"\xff\xd8" + app0 + sof0 + b"\xff\xd9"
+
+
+@pytest.fixture
+def no_decode(monkeypatch):
+    """Fails the test if any image is decoded."""
+    import app.preprocess as pre
+
+    def boom(*_a, **_k):
+        raise AssertionError("cv2.imdecode was called")
+
+    monkeypatch.setattr(pre.cv2, "imdecode", boom)

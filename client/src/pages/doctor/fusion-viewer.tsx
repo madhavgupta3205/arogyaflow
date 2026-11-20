@@ -51,10 +51,12 @@ export function FusionViewer({ detail }: { detail: VisitDetail }) {
   const paths = sourcePaths(visit._id, fusionSources);
   const mri = useAuthedImage(paths.mri, view !== 'none');
   const pet = useAuthedImage(paths.pet, view !== 'none');
+  // Keyed by run: a re-run never reuses an older run's cached image (Prompt 10 fixes).
+  const runId = visit.fusion?.runId ?? null;
   const fused = useAuthedImage(
-    fusedImagePath(visit._id),
+    fusedImagePath(visit._id, runId),
     view === 'ready',
-    qk.fusionImage(visit._id),
+    qk.fusionImage(visit._id, runId),
   );
   const [state, setState] = React.useState<View>({ zoom: ZOOM_MIN, pan: NO_PAN });
   const [blend, setBlend] = React.useState(BLEND_DEFAULT);
@@ -291,7 +293,10 @@ function Img({
       alt={alt}
       draggable={false}
       data-testid={testId}
-      className="absolute inset-0 size-full object-contain select-none"
+      // Every panel (MRI, PET, Fused, both Blend layers) uses this one fit: the whole image,
+      // centred, in the same square well. The fusion service pads to a centred square the
+      // same way (§10.3), so zoom, pan and the blend overlay line up for any aspect ratio.
+      className="absolute inset-0 size-full object-contain object-center select-none"
       style={{ transform, ...style }}
     />
   );

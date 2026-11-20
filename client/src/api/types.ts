@@ -294,6 +294,10 @@ export interface FusionResult {
   metrics: FusionMetrics;
   model: string;
   ms: number;
+  /** Unique per run (Prompt 10 fixes): the fused-image cache key. */
+  runId?: string;
+  /** The MRI and PET files this image was fused from. */
+  sources?: { mri: FusionSource; pet: FusionSource };
 }
 
 /** One side of the fused pair: the order and the stored file name (§9.5 "first image"). */
