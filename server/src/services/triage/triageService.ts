@@ -129,12 +129,17 @@ export async function runTriage(
     llmSymptoms,
   });
 
-  // 7. summary guard: drop a summary that names anything the patient didn't say.
+  // 7. summary guard: drop a summary that names anything the merged facts don't have.
   let summaryEn: string | undefined;
   let llmRaw = llm.status !== 'SKIPPED' ? llm.raw : undefined;
   const summary = llm.status === 'OK' ? llm.data.summary_en.trim() : '';
   if (summary) {
-    const check = checkSummary(summary, { chips: input.chips, freeText });
+    const check = checkSummary(summary, {
+      symptoms: symptomSet,
+      signals: facts.signals,
+      redFlags,
+      freeText,
+    });
     if (check.ok) summaryEn = summary;
     else if (llmRaw && typeof llmRaw === 'object' && !Array.isArray(llmRaw)) {
       llmRaw = { ...llmRaw, summaryDropped: check.unsupported };

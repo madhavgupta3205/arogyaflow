@@ -2,12 +2,14 @@
 //
 //   npm run bench:triage                      # qwen2.5:3b, llama3.2:3b, phi3:mini, qwen2.5:7b (if installed)
 //   npm run bench:triage -- --models a,b      # other Ollama models
+//   npm run bench:triage -- --models a,b --variants vocab --merge --run "vocab re-run"
+//       # re-run some configurations; --merge keeps the other rows of the existing results
 //
 // Runs the 30 sentences in cases.json (10 scenarios × en / Hinglish / Hindi) through the
 // SAME extractor and prompt the server uses (server/src/services/triage/llm.ts), then
 // through the full §8.4 pipeline (keywords + LLM + rules). No Mongo needed. Writes
 // results/benchmark_cases.csv, results/benchmark_summary.csv and results/REPORT.md.
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import { performance } from 'node:perf_hooks';
 import {
@@ -28,7 +30,7 @@ import {
   type RedFlagKey,
   type Severity,
 } from '../../server/src/services/triage/types.js';
-import { isCallError, latencyStats, type Outcome } from './stats.js';
+import { isCallError, latencyStats, parseCsv, recommend, type Outcome } from './stats.js';
 
 const DEFAULT_MODELS = ['qwen2.5:3b', 'llama3.2:3b', 'phi3:mini', 'qwen2.5:7b'];
 const BASE_URL = process.env.OLLAMA_URL ?? 'http://localhost:11434';
@@ -38,6 +40,8 @@ const CALL_TIMEOUT_MS = 30_000;
 const MAX_MEDIAN_MS = 3000;
 const MAX_P95_MS = 6000;
 const KEYWORDS_ONLY = 'keywords only (no LLM)';
+/** The summary guard this script measures (summaryGuard.ts, decision 2026-11-20). */
+const GUARD = 'merged facts';
 /** Prompt variants (llm.ts PromptOptions): plain keys, or keys + keyword vocabulary. */
 const VARIANTS: { id: string; prompt: PromptOptions }[] = [
   { id: 'plain', prompt: { vocabulary: false } },
@@ -221,9 +225,16 @@ interface Summary {
   over6sPct: number;
   bandConsistencyPct: number;
   warmUpMs: number | null;
+  /** LLM symptom exact per language. */
+  enPct: number;
+  hinglishPct: number;
+  hiPct: number;
+  /** Which run measured this row (date + label), and with which summary guard. */
+  run: string;
+  guard: string;
 }
 
-function summarise(model: string, rows: Row[], warmUpMs: number | null): Summary {
+function summarise(model: string, rows: Row[], warmUpMs: number | null, run: string): Summary {
   let tp = 0,
     fp = 0,
     fn = 0,
@@ -281,22 +292,43 @@ function summarise(model: string, rows: Row[], warmUpMs: number | null): Summary
       byScenario.size,
     ),
     warmUpMs,
+    ...langPcts(rows),
+    run,
+    guard: GUARD,
   };
 }
 
-/** §8.7: best symptom accuracy within the latency limits; ties → red-flag recall, F1, p95. */
-function recommend(summaries: Summary[]): { pick: Summary | null; eligible: Summary[] } {
-  const eligible = summaries.filter(
-    (s) => s.model !== KEYWORDS_ONLY && s.medianMs <= MAX_MEDIAN_MS && s.p95Ms <= MAX_P95_MS,
-  );
-  const sorted = [...eligible].sort(
-    (a, b) =>
-      b.symptomExactPct - a.symptomExactPct ||
-      b.llmRedFlagRecallPct - a.llmRedFlagRecallPct ||
-      b.symptomF1 - a.symptomF1 ||
-      a.p95Ms - b.p95Ms,
-  );
-  return { pick: sorted[0] ?? null, eligible };
+function langPcts(rows: Row[]): Pick<Summary, 'enPct' | 'hinglishPct' | 'hiPct'> {
+  const of = (l: Case['lang']) => {
+    const rs = rows.filter((r) => r.c.lang === l);
+    return rs.length ? Math.round((100 * rs.filter((r) => r.symptomsExact).length) / rs.length) : 0;
+  };
+  return { enPct: of('en'), hinglishPct: of('hinglish'), hiPct: of('hi') };
+}
+
+const TEXT_FIELDS = new Set<keyof Summary>(['model', 'ollamaModel', 'variant', 'run', 'guard']);
+
+/** Reads benchmark_summary.csv back (for --merge). */
+function readSummaries(file: URL): Summary[] {
+  if (!existsSync(file)) return [];
+  const [header, ...rows] = parseCsv(readFileSync(file, 'utf8'));
+  return rows.map((r) => {
+    const o: Record<string, unknown> = {};
+    header!.forEach((k, i) => {
+      const v = r[i] ?? '';
+      o[k] = TEXT_FIELDS.has(k as keyof Summary) ? v : v === '' ? null : Number(v);
+    });
+    return o as unknown as Summary;
+  });
+}
+
+/** Table order: keywords only, then DEFAULT_MODELS order, then the VARIANTS order. */
+function order(label: string): number {
+  if (label === KEYWORDS_ONLY) return -1;
+  const [model = '', variant = ''] = label.split(' · ');
+  const m = DEFAULT_MODELS.indexOf(model);
+  const v = VARIANTS.findIndex((x) => x.id === variant);
+  return (m < 0 ? 99 : m) * 10 + (v < 0 ? 9 : v);
 }
 
 const csvCell = (v: unknown) => {
@@ -323,6 +355,7 @@ function table(summaries: Summary[]): string {
     '> 3 s',
     '> 6 s',
     '§25.3 same band',
+    'Run',
   ];
   const lines = [`| ${h.join(' | ')} |`, `|${h.map(() => '---').join('|')}|`];
   for (const s of summaries) {
@@ -337,14 +370,21 @@ function table(summaries: Summary[]): string {
         s.falseRedFlags,
         `${s.pipelineRedFlagRecallPct}%`,
         llm ? `${s.invalidJsonPct}%` : '—',
-        llm ? `${s.summaryDroppedPct}%` : '—',
+        llm ? `${s.summaryDroppedPct}%${s.guard === GUARD ? '' : ' *'}` : '—',
         llm ? s.errors : '—',
         llm ? `${(s.medianMs / 1000).toFixed(2)} s` : `${s.medianMs} ms`,
         llm ? `${(s.p95Ms / 1000).toFixed(2)} s` : `${s.p95Ms} ms`,
         llm ? `${s.over3sPct}%` : '—',
         llm ? `${s.over6sPct}%` : '—',
         `${s.bandConsistencyPct}%`,
+        s.run,
       ].join(' | ')} |`,
+    );
+  }
+  if (summaries.some((s) => s.model !== KEYWORDS_ONLY && s.guard !== GUARD)) {
+    lines.push(
+      '',
+      `\\* Summary dropped measured with an earlier guard (${[...new Set(summaries.filter((s) => s.guard !== GUARD).map((s) => s.guard))].join(', ')}), not re-run with the current one (${GUARD}).`,
     );
   }
   const failing = summaries.filter((s) => s.errors > 0);
@@ -376,7 +416,9 @@ async function main() {
   );
 
   const allRows: Row[] = [];
-  const summaries: Summary[] = [];
+  let summaries: Summary[] = [];
+  const run = `${new Date().toISOString().slice(0, 10)} ${arg('run') ?? 'full run'}`;
+  const merge = process.argv.includes('--merge');
   for (const m of installed) await unload(m); // start with nothing loaded
   const load0 = os.loadavg()[0];
   const variants = (arg('variants') ?? VARIANTS.map((v) => v.id).join(','))
@@ -390,7 +432,7 @@ async function main() {
     const rows: Row[] = [];
     for (const c of cases) rows.push(await runCase(KEYWORDS_ONLY, null, SERVER_PROMPT, c));
     allRows.push(...rows);
-    summaries.push(summarise(KEYWORDS_ONLY, rows, null));
+    summaries.push(summarise(KEYWORDS_ONLY, rows, null, run));
   }
   for (const model of models) {
     for (const v of variants) {
@@ -412,64 +454,81 @@ async function main() {
         );
       }
       allRows.push(...rows);
-      summaries.push({ ...summarise(label, rows, w.ms), ollamaModel: model, variant: v.id });
+      summaries.push({
+        ...summarise(label, rows, w.ms, run),
+        ollamaModel: model,
+        variant: v.id,
+      });
     }
     await unload(model);
   }
   const load1 = os.loadavg()[0];
 
-  const { pick, eligible } = recommend(summaries);
   const out = here('./results/');
   mkdirSync(out, { recursive: true });
+  const header = [
+    'model',
+    'case',
+    'scenario',
+    'lang',
+    'text',
+    'outcome',
+    'error',
+    'ms',
+    'expected_symptoms',
+    'llm_symptoms',
+    'symptoms_exact',
+    'expected_red_flags',
+    'llm_red_flags',
+    'pipeline_symptoms',
+    'pipeline_red_flags',
+    'pipeline_band',
+    'confidence',
+    'summary_en',
+    'summary_dropped',
+  ];
+  let caseRows: unknown[][] = allRows.map((r) => [
+    r.model,
+    r.c.id,
+    r.c.scenario,
+    r.c.lang,
+    r.c.text,
+    r.outcome,
+    r.error,
+    r.ms,
+    r.c.expectedSymptoms,
+    r.llmSymptoms,
+    r.symptomsExact,
+    r.c.expectedRedFlags,
+    r.llmRedFlags,
+    r.pipelineSymptoms,
+    r.pipelineRedFlags,
+    r.band,
+    r.confidence,
+    r.summary,
+    r.summaryDropped,
+  ]);
+  if (merge) {
+    // Keep the configurations this run didn't measure, with their own run label.
+    const fresh = new Set(summaries.map((s) => s.model));
+    const old = readSummaries(new URL('benchmark_summary.csv', out));
+    summaries = [...old.filter((s) => !fresh.has(s.model)), ...summaries];
+    const casesFile = new URL('benchmark_cases.csv', out);
+    if (existsSync(casesFile)) {
+      const [, ...oldRows] = parseCsv(readFileSync(casesFile, 'utf8'));
+      caseRows = [...oldRows.filter((r) => !fresh.has(r[0] ?? '')), ...caseRows];
+    }
+  }
+  summaries.sort((a, b) => order(a.model) - order(b.model));
+  caseRows.sort((a, b) => order(String(a[0])) - order(String(b[0])));
+  const { pick, eligible } = recommend(summaries, {
+    maxMedianMs: MAX_MEDIAN_MS,
+    maxP95Ms: MAX_P95_MS,
+    exclude: [KEYWORDS_ONLY],
+  });
 
-  writeFileSync(
-    new URL('benchmark_cases.csv', out),
-    csv(
-      [
-        'model',
-        'case',
-        'scenario',
-        'lang',
-        'text',
-        'outcome',
-        'error',
-        'ms',
-        'expected_symptoms',
-        'llm_symptoms',
-        'symptoms_exact',
-        'expected_red_flags',
-        'llm_red_flags',
-        'pipeline_symptoms',
-        'pipeline_red_flags',
-        'pipeline_band',
-        'confidence',
-        'summary_en',
-        'summary_dropped',
-      ],
-      allRows.map((r) => [
-        r.model,
-        r.c.id,
-        r.c.scenario,
-        r.c.lang,
-        r.c.text,
-        r.outcome,
-        r.error,
-        r.ms,
-        r.c.expectedSymptoms,
-        r.llmSymptoms,
-        r.symptomsExact,
-        r.c.expectedRedFlags,
-        r.llmRedFlags,
-        r.pipelineSymptoms,
-        r.pipelineRedFlags,
-        r.band,
-        r.confidence,
-        r.summary,
-        r.summaryDropped,
-      ]),
-    ),
-  );
-  const keys = Object.keys(summaries[0]!) as (keyof Summary)[];
+  writeFileSync(new URL('benchmark_cases.csv', out), csv(header, caseRows));
+  const keys = Object.keys(summarise(KEYWORDS_ONLY, [], null, run)) as (keyof Summary)[];
   writeFileSync(
     new URL('benchmark_summary.csv', out),
     csv(
@@ -478,16 +537,12 @@ async function main() {
     ),
   );
 
-  // Per-language symptom accuracy, for the report.
-  const langLine = (model: string) => {
-    const rows = allRows.filter((r) => r.model === model);
-    return (['en', 'hinglish', 'hi'] as const)
-      .map((l) => {
-        const rs = rows.filter((r) => r.c.lang === l);
-        return `${l} ${Math.round((100 * rs.filter((r) => r.symptomsExact).length) / rs.length)}%`;
-      })
-      .join(' · ');
-  };
+  const langLine = (s: Summary) => `en ${s.enPct}% · hinglish ${s.hinglishPct}% · hi ${s.hiPct}%`;
+  // The hand-written findings survive a regeneration.
+  const reportFile = new URL('REPORT.md', out);
+  const previous = existsSync(reportFile) ? readFileSync(reportFile, 'utf8') : '';
+  const findingsAt = previous.indexOf('\n## Findings');
+  const findings = findingsAt >= 0 ? previous.slice(findingsAt) : '';
 
   const date = new Date().toISOString().slice(0, 10);
   const machine = `${os.cpus()[0]?.model ?? 'unknown CPU'}, ${Math.round(os.totalmem() / 2 ** 30)} GB RAM, macOS ${os.release()}`;
@@ -496,21 +551,21 @@ async function main() {
     cases.filter((c) => c.expectedRedFlags.length > 0).map((c) => c.scenario),
   );
   const scenarioCount = new Set(cases.map((c) => c.scenario)).size;
-  const report = `# Triage LLM benchmark (Prompt 9, re-run after the review)
+  const report = `# Triage LLM benchmark (Prompt 9)
 
 ${date} · ${machine} · Ollama ${version} · \`npm run bench:triage\`
 
 **Recommendation: ${pick ? `\`${pick.ollamaModel}\` with the \`${pick.variant}\` prompt` : 'none (no model met the latency limits)'}.**${
     pick
-      ? ` Best symptom accuracy among the runs with median ≤ ${MAX_MEDIAN_MS / 1000} s and p95 ≤ ${MAX_P95_MS / 1000} s on this Mac (§8.7, §8.10); ties go to red-flag recall. Set as Settings \`llmModel\` and \`SERVER_PROMPT\` in llm.ts.`
+      ? ` Rule (decision 2026-11-20): among the runs with median ≤ ${MAX_MEDIAN_MS / 1000} s and p95 ≤ ${MAX_P95_MS / 1000} s on this Mac (§8.7, §8.10), the highest **red-flag recall of the LLM itself**, then pipeline symptom exact, then F1, then the lower p95. The LLM is the safety net for red flags the keywords miss, and a missed emergency is the costliest error, so red flags come before symptom accuracy. Set as Settings \`llmModel\` and \`SERVER_PROMPT\` in llm.ts.`
       : ''
   }
 
-Machine load (1-min load average) at the start ${load0.toFixed(1)}, at the end ${load1.toFixed(1)}. Latency on this 8 GB Mac depends on what else is running.
+Machine load (1-min load average) during the latest run (${run}): ${load0?.toFixed(1)} at the start, ${load1?.toFixed(1)} at the end. Latency on this 8 GB Mac depends on what else is running; the Run column says which run measured each row.
 
 ${table(summaries)}
 
-Per language (LLM symptom exact match): ${summaries.map((s) => `**${s.model}** ${langLine(s.model)}`).join('; ')}.
+Per language (LLM symptom exact match): ${summaries.map((s) => `**${s.model}** ${langLine(s)}`).join('; ')}.
 
 Eligible (median ≤ ${MAX_MEDIAN_MS / 1000} s, p95 ≤ ${MAX_P95_MS / 1000} s): ${eligible.map((s) => s.model).join(', ') || 'none'}.
 
@@ -521,7 +576,8 @@ Eligible (median ≤ ${MAX_MEDIAN_MS / 1000} s, p95 ≤ ${MAX_P95_MS / 1000} s):
 - **Symptom exact**: the LLM's §8.3 chip keys equal the expected set (OTHER and §8.5 signal keys such as SWEATING are not scored). **F1**: micro over all sentences. **Pipeline symptom exact**: the same check on the merged symptoms (keywords ∪ LLM) the rules actually see.
 - **LLM red-flag recall**: expected red flags the LLM itself returned. **False red flags**: returned flags that are neither expected nor clinically acceptable for that sentence. **Pipeline red-flag recall**: red flags after the full §8.4 pipeline (keywords ∪ LLM, then the §8.5 rules) — what the Staff Desk would show.
 - **Invalid JSON**: replies that are not JSON or fail the §8.7 zod schema. **Errors**: HTTP errors or timeouts; a model with any is marked ⚠, and each such call counts as the full ${CALL_TIMEOUT_MS / 1000} s call timeout in Median, p95, > 3 s and > 6 s (\`stats.ts\`).
-- **Summary dropped**: % of the valid LLM summaries the pipeline's summary guard (\`summaryGuard.ts\`) dropped because they name a symptom, signal or red flag that is not in the free text; the Doctor View then uses its deterministic prefill.
+- **Summary dropped**: % of the valid LLM summaries the pipeline's summary guard (\`summaryGuard.ts\`) dropped because they name a symptom, signal or red flag that is not in the merged triage facts (chips ∪ keyword hits ∪ LLM-extracted, red flags after the rules) or the check-only vocabulary hits on the free text; the Doctor View then uses its deterministic prefill.
+- **Run**: rows are kept across partial re-runs (\`--merge\`); each row says which run measured it.
 - **§25.3 same band**: % of the 10 scenarios whose pipeline band is identical across the three phrasings (red flag counts as one band).
 - "${KEYWORDS_ONLY}" is the pipeline with the LLM SKIPPED, the baseline the LLM must improve on.
 
@@ -529,8 +585,8 @@ Eligible (median ≤ ${MAX_MEDIAN_MS / 1000} s, p95 ≤ ${MAX_P95_MS / 1000} s):
 ${skipped.length ? skipped.map((m) => `- \`${m}\`: ${m === 'qwen2.5:7b' ? 'not installed and deliberately not pulled (decision 2026-11-19). It is a ~4.7 GB download, and on this 8 GB M2 it would share memory with MongoDB, the dev servers, the browser and the fusion service, so it is unlikely to meet the 3 s median.' : 'not installed or failed to load.'}`).join('\n') : '- none'}
 
 Files: \`benchmark_cases.csv\` (one row per run × sentence, with outputs), \`benchmark_summary.csv\`.
-`;
-  writeFileSync(new URL('REPORT.md', out), report);
+${findings}`;
+  writeFileSync(reportFile, report);
   console.log(`\n${table(summaries)}\n`);
   console.log(`Recommendation: ${pick?.model ?? 'none'}`);
   console.log(

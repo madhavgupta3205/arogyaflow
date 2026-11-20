@@ -110,13 +110,19 @@
 
 - **Prompt 9 review fixes (2026-11-20):**
   1. **Token always required** (security): `llmStatus` is a client field, so an OK preview relabelled FAILED with the rules-only fields could drop an LLM-only red flag. `/visits` and `/visits/emergency` now need `previewToken` for every llmStatus and store the signed result; the rules-only floor stays as a second check (`verify.ts`). Supertest: "a snake bit me" (BITE from the LLM only) resubmitted as FAILED rules-only → 400 without the token, 400 with it, 201 with the genuine body and BITE stored.
-  2. **Summary guard** (`summaryGuard.ts`, pure): the pipeline drops `summaryEn` when the summary names a symptom, signal or direct red flag (keywords + a check-only vocabulary: breath*, chills, nausea, tired*, chest/seene, …) that isn't in the chips or the free text. The LLM's own extraction doesn't count. A dropped summary is noted as `llmRaw.summaryDropped`, and the Doctor View falls back to its deterministic prefill. New system-prompt rule: "summary_en may only restate what the patient said; never add symptoms."
+  2. **Summary guard** (`summaryGuard.ts`, pure): the pipeline drops `summaryEn` when the summary names a symptom, signal or direct red flag (keywords + a check-only vocabulary: breath*, chills, nausea, tired*, chest/seene, …) that isn't in the chips or the free text (since changed to the merged facts, see below). A dropped summary is noted as `llmRaw.summaryDropped`, and the Doctor View falls back to its deterministic prefill. New system-prompt rule: "summary_en may only restate what the patient said; never add symptoms."
   3. A non-OK result never carries `summaryEn`; a SKIPPED one never carries `llmRaw` (`dropNonOkLlmFields`, in `runTriage` and on store).
   4. Benchmark: S05 (fall + swelling) and S07 (cardiac) replaced by a rash and a RESPIRATORY scenario; still 4 red-flag scenarios. `cases.test.ts` fails if a scenario shares a red flag or 2 symptoms with a few-shot example.
   5. Benchmark timing: a timed-out or errored call counts as the 30 s call timeout in the median, p95 and > 3 s / > 6 s (`stats.ts`; it used to fall back to the pipeline's ~0 ms). Models with errors are marked ⚠. New "Summary dropped" column.
-  - **Re-run: the winner changed to `qwen2.5:3b` + `vocab`** (Settings default and the local Settings doc): 73.3% symptom exact, Hinglish 80%, pipeline 83.3%, median 1.79 s, p95 2.63 s, pipeline red-flag recall 100%. But only 50% LLM red-flag recall (llama3.2:3b: 100%). Details: `eval/triage_eval/results/REPORT.md`.
+  - Re-run: the old rule (best symptom exact) picked `qwen2.5:3b` + `vocab` (73.3% symptom exact, but 50% LLM red-flag recall). Replaced by the red-flag rule below.
   - Smoke test (real Ollama, qwen2.5:3b, 1.5 s): "subah se seene mein bahut tez dard hai, pasina aa raha hai" → CARDIAC, URGENT, stored summary "Severe chest pain with sweating for 1 day".
   - **Tests:** 624 server (24 new, incl. 6 in `eval/triage_eval/*.test.ts`, now run by the server Vitest), 306 client, 29 e2e (staff-desk spec sends the token).
+
+- **Model choice by red-flag recall; summary guard uses merged symptoms (2026-11-20):**
+  1. New §8.7 rule (`recommend` in `eval/triage_eval/stats.ts`): within the latency limits, the LLM's own red-flag recall first, then pipeline symptom exact, F1, p95. The LLM is the safety net for red flags the keywords miss. **Chosen: `llama3.2:3b` + `vocab`** (Settings default, live Settings doc, `SERVER_PROMPT`): 100% LLM red-flag recall, 70% pipeline symptom exact, median 1.54 s, p95 1.98 s.
+  2. The summary guard checks against the merged facts (chips ∪ keyword hits ∪ LLM-extracted symptoms, signals and final red flags) plus the check-only vocabulary on the free text. "With rapid breathing" is still dropped; "knee pain" for "knees hurting" with JOINT_PAIN extracted is kept. Summary dropped: llama 0/30, qwen 3/30 (was 30% / 33.3%).
+  3. `npm run bench:triage -- … --merge --run "<label>"` re-runs some configurations and keeps the rest (Run column; `*` marks summary-dropped figures from the earlier guard). The script keeps REPORT.md's hand-written Findings section. Only the two vocab configurations were re-run.
+  - **Tests:** 629 server (5 new: the rule, the CSV reader, the knees case at guard and pipeline level), 306 client, 29 e2e.
 
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
@@ -261,7 +267,9 @@
   - "Symptom accuracy" = exact set match over §8.3 chip keys (OTHER and signals not scored), with micro F1 alongside.
   - qwen2.5:7b not pulled; the benchmark covers qwen2.5:3b, llama3.2:3b and phi3:mini. The choice had to meet median ≤ 3 s and p95 ≤ 6 s on this Mac.
   - Prompt variant `vocab` (up to 4 romanised phrases per key from `keywords.ts`) chosen with the model; `plain` kept for the benchmark (`PromptOptions`).
-- Prompt 9 review (2026-11-20): the summary guard counts only chips + free-text keyword/vocabulary hits as "said", so a faithful summary of an LLM-only finding is dropped too (the prefill is used instead). The model-choice rule is unchanged (best symptom exact within the latency limits), so qwen2.5:3b replaced llama3.2:3b although its own red-flag recall is lower; red flags come from the rules either way.
+- Decisions 2026-11-20 (after the Prompt 9 review re-run):
+  - Model choice: LLM red-flag recall first, then **pipeline** symptom exact (what the rules see), then F1, then p95, within median ≤ 3 s / p95 ≤ 6 s. A missed emergency is the costliest error. Pipeline exact is the second key (not LLM exact) so llama · vocab beats llama · plain (70% vs 63.3%; plain was 1 sentence ahead on LLM exact).
+  - The summary guard compares against the merged facts (chips ∪ keyword hits ∪ LLM-extracted), keeping the check-only vocabulary.
 - **§17 additions (Prompt 9, approved 2026-11-19).** STAFF only:
   - `POST /triage/preview` response: **`previewToken`**, **`previewExpiresAt`** (ISO).
   - `POST /visits` and `POST /visits/emergency` body: **`previewToken`** (required for every `llmStatus` since the Prompt 9 review). New 400 codes `TRIAGE_TOKEN_REQUIRED`, `TRIAGE_EXPIRED`.
@@ -297,9 +305,10 @@
 - Diagnostics: no "Fusion started" toast or Fusion ready/failed chip yet (§11.4, E21, E22). Only the labelled slot exists until Prompt 10. Uploads have no progress bar (≤ 10 MB on the LAN is quick).
 - Seeded Kamla Devi's Blood Sugar order (16 Nov) is on the worklist as "3 d 9 h", because her visit is still TESTS_PENDING.
 - A success toast after Mark completed briefly covers the right end of the filter row (top-right toasts, 5 s).
-- The LLM can invent details: CHEST_PAIN for "sir dard", false red flags (qwen2.5:3b 7 in 30, e.g. SEVERE_BURN on a snake bite). Red flags only raise urgency and staff confirm every one (§8.9). Summaries that name an unsaid symptom are now dropped, but the guard misses inventions that name no symptom (e.g. "for 35 days").
-- The summary guard drops about a third of summaries (qwen 10/30), and only 3 of those 10 were real inventions. The rest are faithful but use phrasings the keyword lists miss (see the keyword-lists item below), so the Doctor View shows the deterministic prefill more often than needed.
-- qwen2.5:3b returns only half the expected red flags itself; the pipeline gets all 12 through the rules on its symptoms + keywords. If LLM-level recall should matter, switch Settings `llmModel` back to `llama3.2:3b` (no code change).
+- The LLM can invent details: false red flags (llama3.2:3b 7 in 30, e.g. POISONING / SELF_HARM on a snake bite), CHEST_PAIN for "sir dard" (qwen). Red flags only raise urgency and staff confirm every one (§8.9).
+- The summary guard checks that the summary agrees with the merged facts, not that the patient said each thing. A summary that repeats an invention the LLM also extracted passes ("possible poisoning" on a snake bite). Those inventions show in the triage card's symptoms and red flags.
+- **Invented durations are not caught** by the summary guard ("for 35 days" for "saat mahine ki pregnant", "for 1 day" for "subah se").
+- llama3.2:3b is weak on Hinglish symptoms itself (30%; qwen2.5:3b 80%); the keywords bring the pipeline to 70%.
 - LLM latency depends on the Mac's state: with macOS media analysis running (~200% CPU, 5 GB swap) the same models took 4.6–6.9 s median, and the 6 s timeout would fall back to rules often. Close heavy apps before a demo.
 - The keyword lists miss some phrasings the LLM catches: "seene mein bahut tez dard" (words between), "a snake bit", "fits right now", "knees hurting". Not changed in Prompt 9.
 - The 30 benchmark sentences are still author-written, not doctor-labelled, and the models and prompt variants were compared on the same set (§25.2 doctor validation and the §25.3 age/gender swaps are still to do).

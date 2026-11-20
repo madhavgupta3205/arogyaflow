@@ -2,14 +2,17 @@
 // prefill, §11.3) may only restate what the patient said. A small model sometimes adds a
 // symptom ("... with rapid breathing" for a sentence that never mentions breathing), so
 // the pipeline drops a summary that names any symptom, signal or red flag that is not in
-// the ticked chips or the free text. The Doctor View then falls back to its deterministic
+// the final merged triage facts. The Doctor View then falls back to its deterministic
 // prefill (symptoms · duration · severity + free text).
 //
 // "Named" = a hit of the §8.5 keyword config (keywords.ts) or of the check-only
-// vocabulary below, on the summary. "Said" = the chips plus the same hits on the free text.
-// The LLM's own extracted symptoms do not count as "said": that is the thing being checked.
+// vocabulary below, on the summary. "Found" (decision 2026-11-20) = the merged symptoms,
+// signals and red flags (chips ∪ keyword hits ∪ LLM-extracted, red flags after the §8.5
+// rules) plus the check-only vocabulary hits on the free text. So the summary may say
+// what the extraction found ("knee pain" for "knees hurting" with JOINT_PAIN extracted),
+// but not something even the extraction didn't find.
 import { compileTable, keywordCheck, normalize, tableHits } from './keywords.js';
-import type { ChipKey, LlmStatus, SignalKey } from './types.js';
+import type { ChipKey, LlmStatus, RedFlagKey, SignalKey } from './types.js';
 
 /**
  * Check-only vocabulary (never used to find symptoms or decide anything): symptom words
@@ -67,12 +70,25 @@ export interface SummaryCheck {
   unsupported: string[];
 }
 
-/** Pure: is every term `summary` names among the chips or the free text's terms? */
-export function checkSummary(
-  summary: string,
-  said: { chips: readonly ChipKey[]; freeText?: string | undefined },
-): SummaryCheck {
-  const allowed = new Set<string>([...said.chips, ...namedTerms(said.freeText)]);
+/** The final merged triage facts the summary is checked against. */
+export interface FoundFacts {
+  /** Merged symptoms: chips ∪ keyword symptoms ∪ LLM symptoms. */
+  symptoms: Iterable<ChipKey>;
+  /** Keyword ∪ LLM signals. */
+  signals: Iterable<SignalKey>;
+  /** Final red flags (direct phrases, LLM, and the §8.5 compound rules). */
+  redFlags: Iterable<RedFlagKey>;
+  freeText?: string | undefined;
+}
+
+/** Pure: is every term `summary` names among the found facts (or the free text's terms)? */
+export function checkSummary(summary: string, found: FoundFacts): SummaryCheck {
+  const allowed = new Set<string>([
+    ...found.symptoms,
+    ...found.signals,
+    ...found.redFlags,
+    ...namedTerms(found.freeText),
+  ]);
   const unsupported = namedTerms(summary).filter((t) => !allowed.has(t));
   return { ok: unsupported.length === 0, unsupported };
 }

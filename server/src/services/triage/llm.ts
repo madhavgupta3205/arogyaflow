@@ -88,9 +88,9 @@ function vocabulary(phrases: readonly string[]): string[] {
 
 /**
  * Prompt variants compared by the Prompt 9 benchmark (eval/triage_eval/results/REPORT.md):
- * `vocabulary` adds up to 4 romanised phrases from the keyword config to each key. In the
- * Prompt 9 review re-run it raised qwen2.5:3b's symptom exact match from 63.3% to 73.3%
- * (pipeline 70% → 83.3%) at the same median latency.
+ * `vocabulary` adds up to 4 romanised phrases from the keyword config to each key. With
+ * llama3.2:3b (the chosen model) it raised pipeline symptom exact from 63.3% to 70% and cut
+ * false red flags from 10 to 7, at the same 100% LLM red-flag recall (2026-11-20 run).
  */
 export interface PromptOptions {
   vocabulary?: boolean;
