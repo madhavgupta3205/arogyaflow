@@ -6,6 +6,7 @@ import { HttpError } from '../../lib/errors.js';
 import { TestOrder } from '../../models/TestOrder.js';
 import { emitEvent, testsChanged } from '../../socket/events.js';
 import { audit, loadVisit, type TransitionCtx } from '../visits/common.js';
+import { maybeTriggerFusion } from '../fusion/service.js';
 import { markReportsReady } from '../visits/reviews.js';
 import { MIME, getUploadsDir, validateUploads, type UploadCandidate } from './files.js';
 
@@ -47,7 +48,8 @@ async function afterOrderChange(visitId: Types.ObjectId): Promise<void> {
  * images only), optional note. Files are checked first, written to
  * `{uploads}/{visitId}/{orderId}/`, then the order goes ORDERED → COMPLETED atomically
  * (files are removed again if that loses). Then T11 when every order is done.
- * The §9.5 fusion trigger belongs to Prompt 10.
+ * §9.5 fusion trigger: an MRI or PET completion with both images present starts fusion in
+ * the background (the response doesn't wait for it).
  */
 export async function completeTestOrder(
   ctx: TransitionCtx,
@@ -87,6 +89,7 @@ export async function completeTestOrder(
     throw new HttpError(409, 'ORDER_NOT_OPEN', 'This test was completed or cancelled meanwhile');
   }
   await afterOrderChange(order.visitId);
+  maybeTriggerFusion(order.visitId, order.testKey);
   return updated;
 }
 

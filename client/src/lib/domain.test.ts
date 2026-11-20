@@ -5,6 +5,7 @@ import {
   BAND_LABELS,
   BANDS,
   DOCTOR_STATUSES,
+  FUSION_STATUSES,
   LANE_LABELS,
   LANES,
   STATUS_TONES,
@@ -32,6 +33,7 @@ describe('domain constants mirror the server enums', () => {
     ['VISIT_STATUSES', VISIT_STATUSES],
     ['TEST_ORDER_STATUSES', TEST_ORDER_STATUSES],
     ['DOCTOR_STATUSES', DOCTOR_STATUSES],
+    ['FUSION_STATUSES', FUSION_STATUSES],
   ] as const)('%s', (name, values) => {
     expect([...values]).toEqual(serverList(name));
   });
@@ -46,6 +48,7 @@ describe('every value has a label and a tone', () => {
     ['visit', VISIT_STATUSES],
     ['test', TEST_ORDER_STATUSES],
     ['doctor', DOCTOR_STATUSES],
+    ['fusion', FUSION_STATUSES],
   ] as const)('%s statuses', (kind, values) => {
     for (const s of values) {
       const meta = statusMeta(kind, s);

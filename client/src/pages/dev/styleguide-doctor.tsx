@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { MoreHorizontalIcon } from 'lucide-react';
-import { BandChip, TagChip, YoursChip } from '@/components/chips';
+import { AiTag, BandChip, StatusChip, TagChip, YoursChip } from '@/components/chips';
 import { ElapsedTimer } from '@/components/elapsed-timer';
 import { ReservedSlot } from '@/components/reserved-slot';
 import { ResultFiles } from '@/components/result-files';
@@ -64,12 +64,18 @@ export function DoctorPartsSection({
             </DropdownMenu>
           </div>
         </Sub>
-        <Sub title="Reserved slots (later prompts; no fake content)">
+        <Sub title="Fusion status chips (§10.4; Prompt 10) and the AI tag of the fused image">
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusChip kind="fusion" status="PENDING" />
+            <StatusChip kind="fusion" status="READY" />
+            <StatusChip kind="fusion" status="FAILED" />
+            <StatusChip kind="fusion" status="NOT_APPLICABLE" />
+            <AiTag variant="verify" />
+          </div>
+          <p className="mt-2 text-table font-semibold">{en.doctor.fusion.disclaimer}</p>
+        </Sub>
+        <Sub title="Reserved slot (later prompt; no fake content)">
           <div className="flex flex-col gap-3">
-            <ReservedSlot
-              title={en.doctor.slots.fusion.title}
-              detail={en.doctor.slots.fusion.detail}
-            />
             <ReservedSlot
               title={en.doctor.slots.summary.title}
               detail={en.doctor.slots.summary.detail}

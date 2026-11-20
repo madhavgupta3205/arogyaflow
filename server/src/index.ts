@@ -6,6 +6,7 @@ import { connectDb } from './config/db.js';
 import { env } from './config/env.js';
 import { getSettings } from './models/Settings.js';
 import { ensureTodayRoster } from './seed/roster.js';
+import { failStalePendingFusion, logFusionHealthWhenKnown } from './services/fusion/index.js';
 import { startHousekeeping } from './services/housekeeping/index.js';
 import { startLlmWarmUp } from './services/triage/llm.js';
 import { warmUpKeywords } from './services/triage/keywords.js';
@@ -21,6 +22,13 @@ const httpServer = createServer(app);
 
 // PRD §15: rooms + events; services emit through this sink from now on.
 attachSocketServer(httpServer);
+
+// PRD §10.4 / E21: a PENDING fusion lost its request when the old process stopped →
+// FAILED (shows "Try fusion again"). Then report the fusion service once it answers;
+// the server works without it.
+const stale = await failStalePendingFusion();
+if (stale > 0) console.log(`Fusion: ${stale} interrupted run(s) marked FAILED`);
+logFusionHealthWhenKnown();
 
 // PRD §18: every 60 s (T7, T13, reservations, T16); the first tick runs now (E29 catch-up).
 startHousekeeping();

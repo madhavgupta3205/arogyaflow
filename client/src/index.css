@@ -119,6 +119,10 @@
   --tv-panel: var(--color-slate-900);
   --tv-highlight: var(--color-teal-500);
 
+  /* Medical image wells (fusion viewer, §10.6): scans are read on black */
+  --image-well: var(--color-slate-950);
+  --image-well-fg: var(--color-slate-300);
+
   /* Slip and its QR (§12.3, arogya-ui §3): black on white only, also on screen */
   --slip-bg: var(--color-white);
   --slip-fg: var(--color-black);
@@ -280,6 +284,9 @@
   --color-tv-border: var(--tv-border);
   --color-tv-panel: var(--tv-panel);
   --color-tv-highlight: var(--tv-highlight);
+
+  --color-image-well: var(--image-well);
+  --color-image-well-fg: var(--image-well-fg);
 
   --color-slip-bg: var(--slip-bg);
   --color-slip-fg: var(--slip-fg);

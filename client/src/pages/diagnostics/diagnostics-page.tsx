@@ -1,11 +1,11 @@
 import * as React from 'react';
 import { FlaskConicalIcon, LogOutIcon, SearchIcon } from 'lucide-react';
 import { useCatalogue, useWorklist } from '@/api/queries';
-import type { TestCategory, WorklistItem } from '@/api/types';
+import { useQueryClient } from '@tanstack/react-query';
+import type { CompletedTodayItem, TestCategory, WorklistItem } from '@/api/types';
 import { useAuth } from '@/auth/auth-context';
 import { AppNavItem, AppShell } from '@/components/layout/app-shell';
 import { Notice } from '@/components/page-state';
-import { ReservedSlot } from '@/components/reserved-slot';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -16,11 +16,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Toaster } from '@/components/ui/toast';
+import { toast, Toaster } from '@/components/ui/toast';
 import { useLiveUpdates, useNow } from '@/hooks/use-socket';
 import { useStaffT } from '@/i18n/use-staff-t';
 import { filterWorklist, tabCounts, TEST_CATEGORIES, testOptions } from '@/lib/diagnostics';
-import { diagnosticsRooms } from '@/lib/socket-invalidation';
+import { diagnosticsRooms, qk, type StaffEvent } from '@/lib/socket-invalidation';
+import { FusionPanel } from './fusion-panel';
 import { OrderDrawer } from './order-drawer';
 import { RecentList } from './recent-list';
 import { WorklistTable } from './worklist-table';
@@ -28,13 +29,29 @@ import { WorklistTable } from './worklist-table';
 // §11.4 Diagnostics Desk (/diagnostics, role TECHNICIAN): Lab / Radiology tabs, test-type
 // filter, token search, the §9.4 worklist (left), today's completed tests (right), and
 // the order drawer. Joins the §15 `diagnostics` room; `tests:changed` refetches.
+// Prompt 10 (§11.4): `fusion:changed` PENDING → "Fusion started" toast; the Fusion today
+// panel shows the ready / failed chip.
 
 const ALL = 'ALL';
 
 export default function DiagnosticsPage() {
   const t = useStaffT();
   const { user, signOut } = useAuth();
-  const live = useLiveUpdates(diagnosticsRooms());
+  const qc = useQueryClient();
+  const live = useLiveUpdates(diagnosticsRooms(), {
+    onEvent: (event: StaffEvent, payload: unknown) => {
+      const p = payload as { visitId?: string; fusionStatus?: string } | null;
+      if (event !== 'fusion:changed' || p?.fusionStatus !== 'PENDING') return;
+      const known = qc
+        .getQueryData<CompletedTodayItem[]>(qk.completedToday('RADIOLOGY'))
+        ?.find((i) => i.visitId === p.visitId)?.token;
+      toast({
+        title: t('diagnostics.fusion.startedTitle'),
+        ...(known ? { description: t('diagnostics.fusion.startedDetail', { token: known }) } : {}),
+        tone: 'neutral',
+      });
+    },
+  });
   const worklist = useWorklist();
   const catalogue = useCatalogue();
   const now = useNow(30_000);
@@ -175,12 +192,7 @@ export default function DiagnosticsPage() {
         </section>
         <div className="grid grid-cols-1 items-start gap-4 border-t border-border pb-6 lg:grid-cols-[minmax(0,1fr)_320px]">
           <RecentList category={category} />
-          <ReservedSlot
-            className="mx-4 lg:mt-4 lg:ml-0"
-            testId="fusion-slot"
-            title={t('diagnostics.fusion.title')}
-            detail={t('diagnostics.fusion.detail')}
-          />
+          <FusionPanel />
         </div>
       </div>
       <OrderDrawer

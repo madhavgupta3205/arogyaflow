@@ -104,6 +104,12 @@
       "NO_SHOW": "No show",
       "EXPIRED": "Review expired",
       "NOT_SEEN_DAY_END": "Not seen by day end"
+    },
+    "fusionStatus": {
+      "NOT_APPLICABLE": "No fusion",
+      "PENDING": "Fusion pending",
+      "READY": "Fusion ready",
+      "FAILED": "Fusion failed"
     }
   },
   "chips": {
@@ -619,16 +625,87 @@
       "pickDept": "Pick a department."
     },
     "slots": {
-      "fusion": {
-        "title": "Image fusion viewer",
-        "detail": "Fused MRI + PET view appears here for neuro reviews"
-      },
       "summary": {
         "title": "Case history summary",
         "detail": "Case history summary appears here"
       }
     },
-    "unsaved": "Unsaved notes stay on this screen until you complete, order tests or refer."
+    "unsaved": "Unsaved notes stay on this screen until you complete, order tests or refer.",
+    "fusion": {
+      "title": "MRI + PET fusion",
+      "disclaimer": "AI-fused image — visual aid only, not a diagnosis",
+      "panels": {
+        "mri": "MRI",
+        "pet": "PET",
+        "fused": "Fused",
+        "blend": "Blend"
+      },
+      "imageAlt": {
+        "mri": "MRI {{file}}",
+        "pet": "PET {{file}}",
+        "fused": "AI-fused MRI and PET image",
+        "blend": "Blend of MRI and PET, {{label}}"
+      },
+      "zoom": {
+        "label": "Zoom, all panels",
+        "in": "Zoom in",
+        "out": "Zoom out",
+        "reset": "Reset zoom",
+        "value": "{{zoom}}×",
+        "hint": "Drag an image to move around when zoomed in."
+      },
+      "blend": {
+        "label": "Blend MRI and PET",
+        "mri": "MRI",
+        "pet": "PET",
+        "value": "MRI {{mri}}% · PET {{pet}}%",
+        "help": "0 shows only the MRI, 100 only the PET. This blends the two originals; it is not the AI fusion."
+      },
+      "pending": "Fusing MRI and PET. This usually takes under a minute.",
+      "failed": "Fusion unavailable",
+      "failedDetail": "The originals are shown. Try fusion again, or read the MRI and PET as usual.",
+      "retry": "Try fusion again",
+      "retrying": "Starting…",
+      "retryFailed": "Couldn't start fusion again",
+      "imageFailed": "Couldn't load this image.",
+      "noSource": "Image not available",
+      "details": {
+        "title": "Technical details",
+        "meta": "{{model}} · {{time}}",
+        "metric": "Metric",
+        "value": "Value",
+        "meaning": "What it means",
+        "better": "Better",
+        "model": "Model",
+        "time": "Fusion time",
+        "modelNames": {
+          "swinfusion": "SwinFusion (CNN + Transformer)",
+          "average": "Pixel averaging (baseline)"
+        }
+      },
+      "metrics": {
+        "entropy": {
+          "name": "Entropy (EN)",
+          "meaning": "How much detail the fused image carries",
+          "better": "Higher"
+        },
+        "ssim": {
+          "name": "SSIM",
+          "meaning": "Structural similarity to the MRI and the PET (average of the two)",
+          "better": "Higher (0–1)"
+        },
+        "mutualInformation": {
+          "name": "Mutual information (MI)",
+          "meaning": "How much information from both scans survived",
+          "better": "Higher"
+        },
+        "qabf": {
+          "name": "Qabf",
+          "meaning": "How well edges from both scans are kept",
+          "better": "Higher (0–1)"
+        }
+      }
+    }
   },
   "patient": {
     "pageTitle": "Your visit",
@@ -826,8 +903,17 @@
       "error": "Couldn't load today's completed tests. Retrying…"
     },
     "fusion": {
-      "title": "Fusion status",
-      "detail": "When a visit's MRI and PET are both completed, the fusion status appears here."
+      "title": "Fusion today",
+      "caption": "MRI + PET visits among today’s completed scans",
+      "empty": "No MRI + PET pairs completed today",
+      "emptyDetail": "When a visit's MRI and PET are both completed, fusion starts and its status shows here.",
+      "error": "Couldn't load the fusion status. Retrying…",
+      "startedDetail": "MRI and PET for {{token}} are being fused.",
+      "retry": "Try fusion again",
+      "retryLabel": "Try fusion again for {{token}}",
+      "retrying": "Starting…",
+      "retryFailed": "Couldn't start fusion again for {{token}}",
+      "startedTitle": "Fusion started"
     },
     "drawer": {
       "title": "{{test}} · {{token}}",

@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/input';
 import { toast } from '@/components/ui/toast';
 import { useStaffT } from '@/i18n/use-staff-t';
 import { visitToken } from '@/lib/doctor';
+import { FusionViewer } from './fusion-viewer';
 import { OrderTestsDialog, type OrderTarget } from './order-tests-dialog';
 import { PatientHistory } from './patient-history';
 import { ReferDialog, type ReferTarget } from './refer-dialog';
@@ -18,7 +19,7 @@ import { ActionBar, Fact, Facts, PatientHeader, Region } from './visit-parts';
 
 // §11.3 Review screen (REVIEW lane): the original consult notes, earlier reviews of this
 // visit (read-only; a new review is appended under a dated heading by the server), the test
-// list with result files (open/preview), the fusion viewer slot, the case summary slot and
+// list with result files (open/preview), the fusion viewer (§10.6), the case summary slot and
 // patient History (§8A.2), review notes and advice;
 // Complete · Order more tests (T15 → TESTS_PENDING again) · Refer.
 
@@ -149,11 +150,8 @@ export function ReviewPanel({
           )}
         </Region>
 
-        <ReservedSlot
-          testId="slot-fusion"
-          title={t('doctor.slots.fusion.title')}
-          detail={t('doctor.slots.fusion.detail')}
-        />
+        {/* §10.6 / §11.3: only when the visit has an MRI + PET fusion (E22: none otherwise). */}
+        <FusionViewer detail={detail} />
         <ReservedSlot
           testId="slot-summary"
           title={t('doctor.slots.summary.title')}

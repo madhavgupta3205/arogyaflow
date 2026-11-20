@@ -6,6 +6,7 @@ import type {
   DeptCode,
   DoctorStatus,
   Duration,
+  FusionStatus,
   Gender,
   Lane,
   LlmStatus,
@@ -126,6 +127,9 @@ export interface Visit {
   referredFromVisitId?: string;
   consult?: VisitNotes;
   review?: VisitNotes;
+  /** §10.4 / §16 fusion of the MRI + PET pair (Prompt 10). */
+  fusionStatus: FusionStatus;
+  fusion?: FusionResult;
   triage: {
     chips: ChipKey[];
     freeText?: string;
@@ -278,10 +282,33 @@ export interface TestOrder {
   cancelReason?: string;
 }
 
+export interface FusionMetrics {
+  entropy: number;
+  ssim: number;
+  mutualInformation: number;
+  qabf: number;
+}
+
+export interface FusionResult {
+  imagePath: string;
+  metrics: FusionMetrics;
+  model: string;
+  ms: number;
+}
+
+/** One side of the fused pair: the order and the stored file name (§9.5 "first image"). */
+export interface FusionSource {
+  orderId: string;
+  filename: string;
+  mimeType: string;
+}
+
 export interface VisitDetail {
   visit: Visit;
   patient: Patient | null;
   tests: TestOrder[];
+  /** §17 addition (Prompt 10): the MRI and PET files that are fused; null without a pair (E22). */
+  fusionSources: { mri: FusionSource; pet: FusionSource } | null;
   /** DOCTOR only (§4.2): earlier visits of the patient, newest first, and their tests. */
   history?: Visit[];
   historyTests?: TestOrder[];
@@ -431,4 +458,6 @@ export interface CompletedTodayItem {
   completedBy: string | null;
   fileCount: number;
   resultNote: string | null;
+  /** §17 addition (Prompt 10): the visit's fusion status, for the §11.4 chip. */
+  fusionStatus: FusionStatus;
 }

@@ -6,6 +6,7 @@ import { Patient } from '../../models/Patient.js';
 import { getSettings } from '../../models/Settings.js';
 import { TestOrder } from '../../models/TestOrder.js';
 import { Visit } from '../../models/Visit.js';
+import { pickFusionPair } from '../fusion/pair.js';
 import type { LeanVisit } from '../queue/queries.js';
 import { MS_PER_MINUTE } from '../queue/types.js';
 
@@ -14,6 +15,8 @@ export const HISTORY_LIMIT = 20;
 /**
  * §17.5 GET /visits/:id — visit + patient + tests, and the patient's other visits
  * (history) only when `withHistory` (§4.2 "view patient history" is DOCTOR only).
+ * §17 addition (Prompt 10): `fusionSources`, the MRI and PET files the fusion uses (§9.5),
+ * so the viewer shows exactly the fused pair; null when there is no pair (E22).
  */
 export async function getVisitDetail(id: string, withHistory: boolean) {
   if (!Types.ObjectId.isValid(id)) throw new HttpError(404, 'NOT_FOUND', 'Visit not found');
@@ -37,6 +40,7 @@ export async function getVisitDetail(id: string, withHistory: boolean) {
     visit,
     patient,
     tests,
+    fusionSources: pickFusionPair(tests),
     ...(history ? { history, historyTests } : {}),
   };
 }

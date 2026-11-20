@@ -45,6 +45,10 @@ export const PERMISSIONS = {
   viewTvBoard: { PUBLIC: 'all' },
   /** View the rules of the queue (§13 F6, §17.9; Prompt 7) */
   viewRules: { PUBLIC: 'all' },
+  /** Re-run a failed MRI+PET fusion (§17.8, E21; Prompt 10) */
+  runFusion: { DOCTOR: 'all', TECHNICIAN: 'all' },
+  /** View the fused image (§17.8; Prompt 10). Any doctor, like result files. */
+  viewFusionImage: { DOCTOR: 'all' },
 } as const satisfies Record<string, Partial<Record<Actor, Scope>>>;
 
 export type Permission = keyof typeof PERMISSIONS;

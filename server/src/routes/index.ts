@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { HttpError } from '../lib/errors.js';
 import { authRouter } from './auth.routes.js';
+import { fusionRouter } from './fusion.routes.js';
 import { patientsRouter } from './patients.routes.js';
 import { publicRouter } from './public.routes.js';
 import { queuesRouter } from './queues.routes.js';
@@ -22,6 +23,7 @@ apiRouter.use(visitsRouter);
 apiRouter.use(queuesRouter);
 apiRouter.use(rosterRouter);
 apiRouter.use(testsRouter);
+apiRouter.use(fusionRouter);
 apiRouter.use(statsRouter);
 // Unknown /api paths → 404 in the §17 error shape.
 apiRouter.use((_req, _res, next) => {

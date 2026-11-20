@@ -14,9 +14,12 @@ AI-assisted OPD workflow for a demo Indian government hospital: triage at regist
 
 ## Commands
 <!-- fill in as they are created -->
-- `npm run dev` — run client + server
+- `npm run dev` — run client + server + fusion service (:8001, from `fusion-service/.venv`; the server keeps working if it is down)
 - `npm test -w server` — server unit tests
+- `npm run test:fusion` — fusion-service pytest (needs the venv; not part of `npm test`)
+- `npm run e2e -w client` — Playwright e2e (starts the server with `LLM_MODE=off FUSION_METHOD=average`)
 - `npm run seed -w server` — reset and seed demo data
+- **Full test suite** = `npm test` + `npm run test:fusion` + `npm run e2e -w client`
 
 ## Rules that matter
 - TypeScript strict. Validate every request body with zod.

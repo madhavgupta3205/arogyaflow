@@ -165,7 +165,7 @@ test('Diagnostics Desk: order → worklist → upload → reports ready → revi
     await tech.goto('/diagnostics');
     await expect(tech.getByRole('heading', { name: 'Diagnostics Desk' })).toBeVisible();
     await expect(tech.getByRole('tab', { name: /Lab/ })).toHaveAttribute('data-state', 'active');
-    await expect(tech.getByTestId('fusion-slot')).toContainText('Fusion status');
+    await expect(tech.getByTestId('fusion-panel')).toContainText('Fusion today');
   });
 
   await test.step('doctor orders through the Doctor View (T9)', async () => {

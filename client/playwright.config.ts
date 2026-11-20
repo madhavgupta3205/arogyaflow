@@ -19,10 +19,20 @@ export default defineConfig({
   },
   webServer: [
     {
-      // LLM_MODE=off: deterministic triage, no Ollama (Prompt 9). global-setup checks it.
-      command: 'LLM_MODE=off npm run dev -w server',
+      // LLM_MODE=off: deterministic triage, no Ollama (Prompt 9). FUSION_METHOD=average:
+      // the fast, deterministic fusion baseline (Prompt 10). global-setup checks both.
+      command: 'LLM_MODE=off FUSION_METHOD=average npm run dev -w server',
       cwd: '..',
       url: 'http://localhost:4000/api/health',
+      reuseExistingServer: true,
+      timeout: 60_000,
+    },
+    {
+      // The fusion service without loading SwinFusion (method=average only). A running
+      // `npm run dev` service (model loaded) is reused; average works there too.
+      command: 'FUSION_MODEL=off fusion-service/run.sh',
+      cwd: '..',
+      url: 'http://localhost:8001/health',
       reuseExistingServer: true,
       timeout: 60_000,
     },

@@ -515,3 +515,19 @@ export function useCancelOrder() {
     ...useOrderActionFeedback('cancel'),
   });
 }
+
+// §17.8 Fusion (Prompt 10): manual re-run after FAILED (E21), DOCTOR or TECHNICIAN.
+// The 202 is followed by fusion:changed events, which refetch the viewer and the list.
+export function useRunFusion() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { visitId: string; token: string }) =>
+      apiFetch<{ visitId: string; fusionStatus: string }>(`/fusion/${v.visitId}/run`, {
+        method: 'POST',
+      }),
+    onSettled: (_d, _e, v) => {
+      void qc.invalidateQueries({ queryKey: qk.visit(v.visitId) });
+      void qc.invalidateQueries({ queryKey: qk.diagnostics });
+    },
+  });
+}

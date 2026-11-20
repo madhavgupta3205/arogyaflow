@@ -1,7 +1,7 @@
 import * as React from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { ExternalLinkIcon, FileTextIcon } from 'lucide-react';
 import { apiBlob, errorMessage } from '@/api/client';
+import { useAuthedImage } from '@/hooks/use-authed-image';
 import type { ResultFile } from '@/api/types';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -13,26 +13,6 @@ import { cn } from '@/lib/utils';
 // §11.3 review screen "test list with result files (open/preview)". Files come from the
 // authenticated §9.5 route, fetched with the Bearer header as blobs, so no token is ever
 // put in a URL. Images get an inline preview; every file has Open (new tab).
-
-/** Image preview as a data URL (cached by TanStack Query; nothing to revoke). */
-function usePreview(path: string, enabled: boolean) {
-  return useQuery({
-    queryKey: ['file-preview', path],
-    queryFn: async ({ signal }) => blobToDataUrl(await apiBlob(path, signal)),
-    enabled,
-    staleTime: Infinity,
-    retry: 1,
-  });
-}
-
-function blobToDataUrl(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error('read failed'));
-    reader.readAsDataURL(blob);
-  });
-}
 
 export function ResultFiles({
   visitId,
@@ -61,7 +41,7 @@ export function ResultFiles({
 function ResultFileItem({ file, path }: { file: ResultFile; path: string }) {
   const t = useStaffT();
   const image = isImage(file.mimeType);
-  const preview = usePreview(path, image);
+  const preview = useAuthedImage(path, image);
   const url = preview.data ?? null;
   const [opening, setOpening] = React.useState(false);
 

@@ -1,4 +1,4 @@
-import type { DeptCode, Lane, VisitStatus } from '../models/enums.js';
+import type { DeptCode, FusionStatus, Lane, VisitStatus } from '../models/enums.js';
 
 // PRD §15: the server emits small "something changed" events; clients refetch.
 // Services emit through a swappable sink. Prompt 4 binds it to Socket.IO;
@@ -15,7 +15,7 @@ export interface EventPayloads {
   };
   'visit:changed': { publicId: string; status: VisitStatus };
   'tests:changed': { visitId: string };
-  'fusion:changed': { visitId: string; fusionStatus: string };
+  'fusion:changed': { visitId: string; fusionStatus: FusionStatus };
   'roster:changed': { dept: DeptCode };
 }
 export type EventName = keyof EventPayloads;
@@ -119,5 +119,25 @@ export function testsChanged(v: {
       ...(v.doctorId ? [socketRooms.doctor(v.doctorId.toString())] : []),
     ],
     payload: { visitId: v.visitId },
+  };
+}
+
+/**
+ * §15 fusion:changed → the doctor rooms that may be reviewing the visit (the preferred
+ * doctor from T9 and the doctor currently holding it, if different) and `diagnostics`.
+ */
+export function fusionChanged(v: {
+  _id: { toString(): string };
+  fusionStatus: FusionStatus;
+  doctorId?: { toString(): string } | null;
+  preferredDoctorId?: { toString(): string } | null;
+}): OutboundEvent {
+  const doctors = [
+    ...new Set([v.preferredDoctorId, v.doctorId].flatMap((d) => (d ? [d.toString()] : []))),
+  ];
+  return {
+    event: 'fusion:changed',
+    rooms: [...doctors.map(socketRooms.doctor), socketRooms.diagnostics],
+    payload: { visitId: v._id.toString(), fusionStatus: v.fusionStatus },
   };
 }

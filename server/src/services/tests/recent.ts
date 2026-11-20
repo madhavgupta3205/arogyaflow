@@ -61,6 +61,8 @@ export async function loadCompletedToday(q: z.infer<typeof completedTodayQuerySc
         completedBy: o.completedBy ? (uById.get(o.completedBy.toString())?.name ?? null) : null,
         fileCount: o.files.length,
         resultNote: o.resultNote ?? null,
+        // §17 addition (Prompt 10): the visit's §10.4 status, for the §11.4 fusion chip.
+        fusionStatus: v.fusionStatus,
       },
     ];
   });

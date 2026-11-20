@@ -26,6 +26,9 @@ export const qk = {
   diagnostics: ['diagnostics'] as const,
   worklist: ['diagnostics', 'worklist'] as const,
   completedToday: (category: string) => ['diagnostics', 'completed', category] as const,
+  // Fusion (Prompt 10): the fused PNG of one visit.
+  fusionImages: ['fusion-image'] as const,
+  fusionImage: (visitId: string) => ['fusion-image', visitId] as const,
 };
 
 export const STAFF_EVENTS = [
@@ -34,6 +37,7 @@ export const STAFF_EVENTS = [
   'visit:changed',
   'roster:changed',
   'tests:changed',
+  'fusion:changed',
 ] as const;
 export type StaffEvent = (typeof STAFF_EVENTS)[number];
 
@@ -66,6 +70,16 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
       ];
     case 'roster:changed':
       return [qk.roster, queue, qk.public];
+    case 'fusion:changed': {
+      // §15 "Refetch viewer": the visit (status, metrics), the fused image, the
+      // Diagnostics fusion list.
+      const visitId = (payload as { visitId?: unknown } | null)?.visitId;
+      return [
+        qk.visits,
+        qk.diagnostics,
+        typeof visitId === 'string' ? qk.fusionImage(visitId) : qk.fusionImages,
+      ];
+    }
   }
 }
 

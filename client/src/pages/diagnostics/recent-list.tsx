@@ -1,4 +1,5 @@
 import { useCompletedToday } from '@/api/queries';
+import { StatusChip } from '@/components/chips';
 import type { TestCategory } from '@/api/types';
 import {
   Table,
@@ -69,7 +70,16 @@ export function RecentList({ category }: { category: TestCategory }) {
                 <TableCell className="max-w-[260px] truncate" title={row.patient?.name}>
                   {row.patient?.name ?? '–'}
                 </TableCell>
-                <TableCell className="whitespace-nowrap">{row.testName}</TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <span className="inline-flex items-center gap-2">
+                    {row.testName}
+                    {/* §11.4: the fusion chip on the MRI/PET rows of a fused visit. */}
+                    {(row.testKey === 'MRI' || row.testKey === 'PET') &&
+                    row.fusionStatus !== 'NOT_APPLICABLE' ? (
+                      <StatusChip kind="fusion" status={row.fusionStatus} />
+                    ) : null}
+                  </span>
+                </TableCell>
                 <TableCell numeric>{formatClock(row.completedAt)}</TableCell>
                 <TableCell numeric>{row.fileCount}</TableCell>
               </TableRow>

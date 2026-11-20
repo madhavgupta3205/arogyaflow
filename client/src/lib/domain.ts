@@ -36,6 +36,9 @@ export type TestOrderStatus = (typeof TEST_ORDER_STATUSES)[number];
 export const DOCTOR_STATUSES = ['AVAILABLE', 'BUSY', 'BREAK', 'OFF_DUTY'] as const;
 export type DoctorStatus = (typeof DOCTOR_STATUSES)[number];
 
+export const FUSION_STATUSES = ['NOT_APPLICABLE', 'PENDING', 'READY', 'FAILED'] as const;
+export type FusionStatus = (typeof FUSION_STATUSES)[number];
+
 export const BAND_LABELS: Record<Band, string> = en.domain.band;
 
 export const LANE_LABELS: Record<Lane, string> = en.domain.lane;
@@ -53,7 +56,7 @@ export const STATUS_TONES = [
 ] as const;
 export type StatusTone = (typeof STATUS_TONES)[number];
 
-export type StatusKind = 'visit' | 'test' | 'doctor';
+export type StatusKind = 'visit' | 'test' | 'doctor' | 'fusion';
 
 interface StatusMeta {
   label: string;
@@ -83,20 +86,31 @@ export const DOCTOR_STATUS_META: Record<DoctorStatus, StatusMeta> = {
   OFF_DUTY: { label: en.domain.doctorStatus.OFF_DUTY, tone: 'muted' },
 };
 
+// §10.4 fusionStatus (Prompt 10), for the §11.4 chip "Fusion ready" / "Fusion failed".
+export const FUSION_STATUS_META: Record<FusionStatus, StatusMeta> = {
+  NOT_APPLICABLE: { label: en.domain.fusionStatus.NOT_APPLICABLE, tone: 'muted' },
+  PENDING: { label: en.domain.fusionStatus.PENDING, tone: 'pending' },
+  READY: { label: en.domain.fusionStatus.READY, tone: 'done' },
+  FAILED: { label: en.domain.fusionStatus.FAILED, tone: 'danger' },
+};
+
 export type StatusFor<K extends StatusKind> = K extends 'visit'
   ? VisitStatus
   : K extends 'test'
     ? TestOrderStatus
-    : DoctorStatus;
+    : K extends 'fusion'
+      ? FusionStatus
+      : DoctorStatus;
+
+const STATUS_TABLES: Record<StatusKind, Record<string, StatusMeta>> = {
+  visit: VISIT_STATUS_META,
+  test: TEST_ORDER_STATUS_META,
+  doctor: DOCTOR_STATUS_META,
+  fusion: FUSION_STATUS_META,
+};
 
 export function statusMeta(kind: StatusKind, status: string): StatusMeta | undefined {
-  const table: Record<string, StatusMeta> =
-    kind === 'visit'
-      ? VISIT_STATUS_META
-      : kind === 'test'
-        ? TEST_ORDER_STATUS_META
-        : DOCTOR_STATUS_META;
-  return table[status];
+  return STATUS_TABLES[kind][status];
 }
 
 // ---- Prompt 5b: Staff Desk mirrors (sync-tested against the server sources) ----

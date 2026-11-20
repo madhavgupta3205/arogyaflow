@@ -44,7 +44,9 @@ test('Diagnostics Desk: empty, error and loading states', async ({ browser, requ
     await expect(page.getByText("Couldn't load today's completed tests. Retrying…")).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByRole('button', { name: 'Retry now' })).toHaveCount(2);
+    // Worklist, Recently completed and (Prompt 10) the Fusion today panel.
+    await expect(page.getByText("Couldn't load the fusion status. Retrying…")).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Retry now' })).toHaveCount(3);
     await shot(page, 'diagnostics-error');
   });
 

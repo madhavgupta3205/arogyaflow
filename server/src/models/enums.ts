@@ -48,6 +48,7 @@ export const VISIT_TAGS = ['FOLLOW_UP', 'REFERRAL', 'REJOINED', 'NURSE_CHECK'] a
 export const CONFIDENCES = ['HIGH', 'MEDIUM', 'LOW'] as const;
 export const LLM_STATUSES = ['OK', 'FAILED', 'SKIPPED'] as const;
 export const FUSION_STATUSES = ['NOT_APPLICABLE', 'PENDING', 'READY', 'FAILED'] as const;
+export type FusionStatus = (typeof FUSION_STATUSES)[number];
 
 export const TEST_CATEGORIES = ['LAB', 'RADIOLOGY'] as const;
 export const TEST_ORDER_STATUSES = ['ORDERED', 'COMPLETED', 'CANCELLED'] as const;

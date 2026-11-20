@@ -17,6 +17,9 @@ const envSchema = z.object({
   // the e2e run this way so they never depend on Ollama.
   LLM_MODE: z.enum(['ollama', 'off']).default('ollama'),
   OLLAMA_URL: z.url().default('http://localhost:11434'),
+  // PRD §10.4 `method` sent to the fusion service. `average` = the baseline: the e2e runs
+  // this way so it stays fast and deterministic. The service URL and timeout are Settings.
+  FUSION_METHOD: z.enum(['model', 'average']).default('model'),
 });
 
 export type Env = z.infer<typeof envSchema>;

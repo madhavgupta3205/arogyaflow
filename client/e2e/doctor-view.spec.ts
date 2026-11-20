@@ -325,8 +325,9 @@ test('Doctor View: race, consult → tests → review, not here, refer, break', 
         .toBeGreaterThan(0);
     }
     await expect(panel.getByText('Note: Plain + contrast')).toBeVisible();
-    await expect(panel.getByTestId('slot-fusion')).toContainText(
-      'Fused MRI + PET view appears here for neuro reviews',
+    // MRI + PET were uploaded, so the §10.6 viewer replaces the old slot (Prompt 10).
+    await expect(panel.getByTestId('fusion-viewer')).toContainText(
+      'AI-fused image — visual aid only, not a diagnosis',
     );
     // §8A.2: case summary slot + History on the review screen too.
     await expect(panel.getByTestId('slot-summary')).toContainText(

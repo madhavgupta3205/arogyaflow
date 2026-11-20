@@ -124,6 +124,17 @@
   3. `npm run bench:triage -- … --merge --run "<label>"` re-runs some configurations and keeps the rest (Run column; `*` marks summary-dropped figures from the earlier guard). The script keeps REPORT.md's hand-written Findings section. Only the two vocab configurations were re-run.
   - **Tests:** 629 server (5 new: the rule, the CSV reader, the knees case at guard and pipeline level), 306 client, 29 e2e.
 
+- **Prompt 10 — fusion service, trigger, viewer, diagnostics status (2026-11-20):**
+  - **fusion-service** (FastAPI, `.venv`): `GET /health` → `{ok, model, device}`; `POST /fuse` (multipart `mri`, `pet`, `method=model|average`) → `{fusedImageBase64, metrics, method, model, ms}`. §10.3 preprocessing in `app/preprocess.py` (256×256, MRI gray, PET BGR→YCrCb, fuse Y, put Cr/Cb back). SwinFusion loads once at startup with a warm-up, on MPS (else CPU, `FUSION_DEVICE` overrides), one inference at a time. Metrics in `app/metrics.py` (numpy/OpenCV only). 400s with `{error:{code,message}}` naming the field: `UNSUPPORTED_TYPE`, `UNREADABLE_IMAGE`, `MISSING_FILE`, `BAD_METHOD`, `FILE_TOO_LARGE`. `FUSION_MODEL=off` skips the model (average only; `method=model` → 503).
+  - **One command:** `npm run dev` also runs `fusion-service/run.sh` (third process, magenta). Without a venv or weights it prints how to fix it and idles, so the server and client keep running. The server logs "Fusion service: up at … (swinfusion, mps)" once the service answers, or "down … marked FAILED; originals still shown" after 60 s.
+  - **Server** (`services/fusion/`): `pickFusionPair` (pure; latest COMPLETED MRI and PET with an image, first image of each), `httpFusionClient` (zod-checked, swappable with `setFusionClient`), `runFusion`. The claim is atomic (`findOneAndUpdate` on the allowed statuses, old `fusion` unset); the call has Settings `fusionTimeoutMs` (own AbortController + race). It writes `uploads/{visitId}/fusion.png` (tmp + rename) and sets READY + metrics, or FAILED on any error (E21). `fusion:changed` goes to `doctor:{preferredDoctorId}` (+ `doctor:{doctorId}` if different) and `diagnostics` on every change. The trigger runs after an MRI/PET upload commits, fire-and-forget. `FUSION_METHOD=model|average` env (default model). At start, stale PENDING → FAILED.
+  - **Routes** (§17.8): `POST /fusion/:visitId/run` (DOCTOR, TECHNICIAN; 202; 409 `FUSION_NOT_FAILED` / `NO_FUSION_PAIR`), `GET /fusion/:visitId/image` (DOCTOR; `private, no-store`; 404 `FUSION_NOT_READY`).
+  - **Doctor review screen** (`pages/doctor/fusion-viewer.tsx`, logic in `lib/fusion.ts`): MRI | PET | Fused, equal squares on black, one zoom (1–4×, buttons + drag to pan) for all panels; the blend slider (0 = MRI, 100 = PET; PET laid over MRI with that opacity) beside a same-size Blend panel; "AI-fused image — visual aid only, not a diagnosis" + "AI · verify" + the fusion status chip; collapsible Technical details (4 metrics, meaning, better, model, time). PENDING: originals + "Fusing MRI and PET…"; FAILED: originals, "Fusion unavailable", Try fusion again. NOT_APPLICABLE: no section (E22). Images come through the Bearer blob fetch (`hooks/use-authed-image.ts`, moved out of `result-files`).
+  - **Diagnostics Desk:** `fusion:changed` PENDING → "Fusion started" toast (with the token when known). The old slot is now "Fusion today": token, patient, time, chip (Fusion pending / ready / failed), Try fusion again when failed. MRI/PET rows in Recently completed carry the same chip. New status kind `fusion` (`FUSION_STATUS_META`), tokens `--image-well` / `--image-well-fg`.
+  - **Smoke test, real SwinFusion** (MPS, `npm run dev`, Ollama loaded too): pair 25015 through the API → READY 3.3 s after the uploads; `ms` 2700; EN 4.62 bits, SSIM 0.249, MI 2.91 bits, Qabf 0.842. Direct `/fuse`: model 1.8–2.1 s, average 2 ms (EN 3.59, SSIM 0.759, MI 3.38, Qabf 0.469). Service start 23.4 s with the LLM warming up at the same time (7 s alone).
+  - **Screenshots** (`e2e/fusion-shots.spec.ts`, 1366×768), reviewed twice against arogya-ui §1/§6. Fixed after the first pass: Technical details was a card inside the fusion card (now a full-width section with a top divider); the slider used brand teal (now neutral); the zoom readout was cramped; the slider block floated mid-row (now top-aligned with the Blend panel); the Fusion today caption claimed "both completed today".
+  - **Tests:** 37 pytest (`npm run test:fusion`), 675 server (46 new: pair, client, service with a fake client incl. timeout / closed port / concurrent claim / E18 / stale PENDING, routes incl. permissions and the §17 additions), 324 client (18 new), 31 e2e (2 new: `fusion.spec.ts` with a real AANLIB pair, `fusion-shots.spec.ts`; doctor-view, diagnostics and diagnostics-shots updated).
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -275,6 +286,20 @@
   - `POST /visits` and `POST /visits/emergency` body: **`previewToken`** (required for every `llmStatus` since the Prompt 9 review). New 400 codes `TRIAGE_TOKEN_REQUIRED`, `TRIAGE_EXPIRED`.
   - `GET /api/health`: **`llm: 'ollama' | 'off'`**.
 
+- Prompt 10 answers (approved 2026-11-20, all defaults):
+  - Viewer layout: row 1 MRI | PET | Fused; row 2 the blend slider beside a same-size Blend panel under Fused. One zoom/pan state for all four.
+  - New MRI/PET after a review (E18) fuses again with the newest pair from READY or FAILED (auto, never while PENDING). Manual re-run only from FAILED.
+  - A server start turns stale PENDING into FAILED (the request died with the old process).
+  - Metrics on luminance (fused Y vs MRI and PET Y). SSIM = mean of the two; MI = sum of the two (bits, not 0–1); Qabf = Xydeas–Petrović (its ceiling for a perfect copy is ≈ 0.975). `ms` = preprocessing + fusion + recombination, not metrics.
+  - pytest is `npm run test:fusion`, separate from `npm test`. Full suite = `npm test` + `npm run test:fusion` + `npm run e2e -w client` (CLAUDE.md).
+  - The e2e uses `FUSION_METHOD=average` on the server and `FUSION_MODEL=off` on the service; `global-setup` refuses a server whose `/api/health` `fusionMethod` isn't `average`.
+- **New permission keys (Prompt 10, approved 2026-11-20)** in `auth/permissions.ts` (§4.2 matrix + test): **`runFusion`** `{ DOCTOR: 'all', TECHNICIAN: 'all' }` (§17.8 re-run), **`viewFusionImage`** `{ DOCTOR: 'all' }` (any doctor, like result files).
+- **§17 additions (Prompt 10, approved 2026-11-20):**
+  - `GET /visits/:id`: **`fusionSources`** `{ mri: {orderId, filename, mimeType}, pet: {…} } | null` (from `pickFusionPair`), so the viewer shows exactly the fused pair.
+  - `GET /tests/completed-today` items: **`fusionStatus`** (the visit's), for the §11.4 chip.
+  - `GET /api/health`: **`fusionMethod: 'model' | 'average'`**.
+  - §17.8 error codes: 409 `FUSION_NOT_FAILED`, 409 `NO_FUSION_PAIR`, 404 `FUSION_NOT_READY`.
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
@@ -283,7 +308,7 @@
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
-- Not in this phase: §24 symptom templates (Prompt 13), fusion demo uploads and the §9.5 MRI+PET fusion trigger (Prompt 10), `/stats/today` payload and `/demo/*` (Prompt 13), wayfinding / "Show me the way" (§11.5, §28).
+- Not in this phase: §24 symptom templates (Prompt 13), demo-mode fusion uploads from the dataset (Prompt 13), `/stats/today` payload and `/demo/*` (Prompt 13), wayfinding / "Show me the way" (§11.5, §28).
 - Review check-in (T12) clears `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration drops out of the NEW-lane §7.7 average once it is reviewed (accepted for v0.1).
 - The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
 - `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
@@ -302,7 +327,13 @@
 - Local mongod (Homebrew service) runs with a 256 open-file soft limit. It crashed once ("Too many open files") during repeated e2e reseeds and brew restarted it. Raising the limit is a machine setting (launchd `maxfiles`), not changed.
 - iOS Safari has no Vibration API: the alert beeps only. Phone browsers may still throttle a page in the background, so the patient has to keep the page open (the help text says so).
 - LAN demo: the first time `npm run dev` listens on the Wi-Fi, macOS may ask to allow incoming connections for node. Allow it, or phones can't reach :5173. Hospital or college Wi-Fi with client isolation will block phone → Mac traffic (use a phone hotspot).
-- Diagnostics: no "Fusion started" toast or Fusion ready/failed chip yet (§11.4, E21, E22). Only the labelled slot exists until Prompt 10. Uploads have no progress bar (≤ 10 MB on the LAN is quick).
+- Diagnostics uploads have no progress bar (≤ 10 MB on the LAN is quick).
+- **SwinFusion scores lower SSIM and MI than averaging** on pair 25015 (SSIM 0.25 vs 0.76, MI 2.91 vs 3.38), but higher entropy and Qabf (0.84 vs 0.47). Its dark-grey background (mean 14.6 vs 0) likely pulls SSIM down. To be measured over all 20 pairs in the §10.7 evaluation (next prompt) before anything is claimed.
+- §10.2 "maximum selection" baseline is not built (optional; belongs with the evaluation script).
+- The fusion service runs one inference at a time; a burst of pairs queues (≈ 2 s each on MPS), well inside the 60 s timeout for a demo.
+- "Fusion started" names the token only when today's radiology list already has the visit (it normally does: the MRI row). Otherwise the toast has no token.
+- The fusion viewer's drag-to-pan is mouse/touch only; keyboard users have the zoom buttons and Reset (no arrow-key pan).
+- The fused image of a re-run visit is cached under one key per visit and refetched on `fusion:changed`; a doctor who keeps the page open through a server restart sees FAILED (stale PENDING) and can re-run.
 - Seeded Kamla Devi's Blood Sugar order (16 Nov) is on the worklist as "3 d 9 h", because her visit is still TESTS_PENDING.
 - A success toast after Mark completed briefly covers the right end of the filter row (top-right toasts, 5 s).
 - The LLM can invent details: false red flags (llama3.2:3b 7 in 30, e.g. POISONING / SELF_HARM on a snake bite), CHEST_PAIN for "sir dard" (qwen). Red flags only raise urgency and staff confirm every one (§8.9).
@@ -315,7 +346,7 @@
 - `warmUpKeywords` is tested only on the warm path; the cold cost (~0.7 s) was measured by hand and in the benchmark.
 
 ## Next step
-- Prompt 10 — fusion service + viewer. Re-run the triage benchmark after any prompt or model change: `npm run bench:triage` (keep the Mac otherwise idle).
+- Next prompt — `eval/fusion_eval.py` (§10.7, §25.4): SwinFusion vs averaging (+ maximum selection) on all 20 AANLIB pairs, mean ± std table, image grids, CSV; reuse `fusion-service/app/metrics.py`. Re-run the triage benchmark after any prompt or model change: `npm run bench:triage`.
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.
