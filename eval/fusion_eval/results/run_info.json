@@ -1,0 +1,26 @@
+{
+  "date": "2026-11-21T09:01:19+05:30",
+  "pairs": 20,
+  "device": "mps",
+  "model_load_and_warmup_s": 5.08,
+  "chip": "Apple M2",
+  "ram_gb": 8.0,
+  "os": "Darwin 27.0.0",
+  "python": "3.11.18",
+  "torch": "2.15.0",
+  "load_average_1min": {
+    "start": 3.71,
+    "end": 2.65
+  },
+  "example_pairs": [
+    "25015",
+    "25063",
+    "30066",
+    "41054"
+  ],
+  "thresholds": [
+    0,
+    10,
+    20
+  ]
+}

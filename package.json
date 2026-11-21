@@ -19,7 +19,10 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "bench:triage": "tsx eval/triage_eval/benchmark.ts",
-    "test:fusion": "cd fusion-service && .venv/bin/python -m pytest"
+    "test:fusion": "cd fusion-service && .venv/bin/python -m pytest",
+    "test:eval": "cd eval && .venv/bin/python -m pytest",
+    "eval:setup": "eval/setup_venv.sh",
+    "eval:fusion": "fusion-service/.venv/bin/python eval/fusion_eval/fusion_eval.py && eval/.venv/bin/python eval/fusion_eval/summarize.py"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

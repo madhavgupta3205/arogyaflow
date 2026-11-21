@@ -144,6 +144,25 @@
   - **Smoke test, real SwinFusion** (MPS, `npm run dev`): pair 25015 through the API → READY 2.3 s after the uploads; `ms` 2188; EN 4.62 bits, SSIM 0.249, MI 2.91 bits, Qabf 0.842 (unchanged: the pair is square); `sources` = the uploaded orders. Direct `/fuse`: 1.72–1.73 s. A 20000×20000 PNG header → 400 IMAGE_TOO_LARGE from the live service.
   - **Tests:** 50 pytest (13 new), 684 server (9 new), 327 client (3 new), 32 e2e (`fusion-rerun.spec.ts`: the old image never appears during a re-run; a 256×128 pair lines up in the viewer).
 
+- **Prompt 11 — fusion evaluation (2026-11-21, §10.7, §25.4):** `eval/fusion_eval/`, `npm run eval:fusion`. These results replace all earlier fusion figures.
+  - **Two steps:** `fusion_eval.py` runs in `fusion-service/.venv` and imports `fusion-service/app` (decode, §10.3 preprocessing, fusers, recombine, §10.5 metrics), so the numbers are the live service's. Pair 25015 reproduces Prompt 10 exactly. `summarize.py` runs in the new `eval/.venv` (`npm run eval:setup`) and writes `results/summary.csv`, `results/tables.md` and `results/grid.png`. Hand-written `REPORT.md`.
+  - **Methods:** SwinFusion (MPS), averaging and max selection (`max(MRI, PET Y)`, eval only), on all 20 AANLIB pairs. Each is scored raw and with a **background mask**: the fused pixel is set to 0 where MRI ≤ 10 and PET Y ≤ 10 (every method alike; sensitivity check at 0 and 20).
+  - **Results:**
+
+    | Scoring | Method | EN | SSIM | MI | Qabf |
+    |---|---|---|---|---|---|
+    | Raw | SwinFusion | 6.18 | 0.362 | 3.46 | 0.781 |
+    | Raw | Averaging | 5.22 | 0.664 | 4.36 | 0.441 |
+    | Raw | Max selection | 4.82 | 0.699 | 5.28 | 0.758 |
+    | Masked | SwinFusion | 5.26 | 0.706 | 3.43 | 0.777 |
+    | Masked | Averaging | 4.99 | 0.662 | 4.15 | 0.445 |
+    | Masked | Max selection | 4.56 | 0.699 | 5.03 | 0.753 |
+
+    - **§2.3:** not met raw (EN and Qabf, 2/4). Met with the mask against both baselines (EN, SSIM and Qabf, 20/20 pairs each, Wilcoxon p < 0.001). MI is lost on 20/20 pairs in both scorings.
+    - **Time:** SwinFusion 1.70 ± 0.02 s per pair on MPS; baselines ~1 ms; load + warm-up 5.1 s.
+  - **New npm scripts:** `eval:setup`, `eval:fusion`, `test:eval` (eval pytest, run from `eval/`). CLAUDE.md lists `test:eval` and includes it in the full suite.
+  - **Tests:** 16 eval pytest (mask; mean ± std, wins, Wilcoxon against scipy, the 3-of-4 rule), 50 fusion pytest, 684 server, 327 client.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -310,11 +329,16 @@
 - **Additions (Prompt 10 review fixes, 2026-11-21):** §16 `Visit.fusion` gains **`runId`** and **`sources`** `{mri, pet}`. `GET /fusion/:visitId/image?run=<runId>` (optional; a replaced run → 404 `FUSION_RUN_REPLACED`). New error codes: upload 400 `IMAGE_TOO_LARGE`; fusion service 400 `IMAGE_TOO_LARGE`, 413 `REQUEST_TOO_LARGE`. The 4096 px limit is a constant on both sides (`MAX_IMAGE_SIDE` / `MAX_SIDE`), like the 10 MB limit, not a Settings value: the Python service can't read Settings.
   - §17.8 error codes: 409 `FUSION_NOT_FAILED`, 409 `NO_FUSION_PAIR`, 404 `FUSION_NOT_READY`.
 
+- Prompt 11 answers (approved 2026-11-21, all defaults):
+  - Fusion eval runs in two steps: the fusion venv does the fusing and the metrics, and `eval/.venv` does the statistics, tables and grid. Nothing is installed into the fusion venv.
+  - The mask threshold is ≤ 10 of 255 on both sources, with a 0/20 sensitivity check. "Better" for §2.3 = a higher mean over the 20 pairs; p < 0.05 is reported as the stricter reading, with no multiple-comparison correction.
+  - The grid uses pairs 25015, 25063, 30066 and 41054 (raw outputs). Committed: CSVs, `tables.md`, `grid.png` and the report. `results/examples/` is gitignored.
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
-- SwinFusion output background is dark grey rather than pure black (cosmetic).
+- SwinFusion output background is dark grey rather than pure black. It is cosmetic, but it costs raw SSIM (Prompt 11); masking is recommended.
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
@@ -338,8 +362,8 @@
 - iOS Safari has no Vibration API: the alert beeps only. Phone browsers may still throttle a page in the background, so the patient has to keep the page open (the help text says so).
 - LAN demo: the first time `npm run dev` listens on the Wi-Fi, macOS may ask to allow incoming connections for node. Allow it, or phones can't reach :5173. Hospital or college Wi-Fi with client isolation will block phone → Mac traffic (use a phone hotspot).
 - Diagnostics uploads have no progress bar (≤ 10 MB on the LAN is quick).
-- **SwinFusion scores lower SSIM and MI than averaging** on pair 25015 (SSIM 0.25 vs 0.76, MI 2.91 vs 3.38), but higher entropy and Qabf (0.84 vs 0.47). Its dark-grey background (mean 14.6 vs 0) likely pulls SSIM down. To be measured over all 20 pairs in the §10.7 evaluation (next prompt) before anything is claimed.
-- §10.2 "maximum selection" baseline is not built (optional; belongs with the evaluation script).
+- **§2.3 fusion criterion is met only with background masking** (Prompt 11). Raw, as the live service scores, SwinFusion wins EN and Qabf but loses SSIM and MI on all 20 pairs; its grey background costs SSIM. The mask was chosen after seeing the raw scores (the report says so). MI is lower inside the brain too. The report recommends adding the mask to the service as post-processing (a separate prompt; constant 10; note it in Technical details). The live service is unchanged.
+- Max selection exists only in the evaluation (`eval/fusion_eval/fusion_eval.py`); the live service offers model and average only.
 - The fusion service runs one inference at a time; a burst of pairs queues (≈ 2 s each on MPS), well inside the 60 s timeout for a demo.
 - "Fusion started" names the token only when today's radiology list already has the visit (it normally does: the MRI row). Otherwise the toast has no token.
 - The fusion viewer's drag-to-pan is mouse/touch only; keyboard users have the zoom buttons and Reset (no arrow-key pan).
@@ -358,7 +382,7 @@
 - `warmUpKeywords` is tested only on the warm path; the cold cost (~0.7 s) was measured by hand and in the benchmark.
 
 ## Next step
-- Next prompt — `eval/fusion_eval.py` (§10.7, §25.4): SwinFusion vs averaging (+ maximum selection) on all 20 AANLIB pairs, mean ± std table, image grids, CSV; reuse `fusion-service/app/metrics.py`. Re-run the triage benchmark after any prompt or model change: `npm run bench:triage`.
+- Prompt 14 — queue simulation (`eval/queue_sim/`, §25.1). Later: decide on adding the background mask to the fusion service (Prompt 11 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.

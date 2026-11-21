@@ -1,0 +1,8 @@
+# Eval venv (eval/.venv): statistics, charts and the queue simulation (PRD §25).
+# The fusion evaluation's model step runs in fusion-service/.venv instead (torch, OpenCV).
+numpy>=1.26,<3
+pandas>=2.2
+scipy>=1.13
+matplotlib>=3.9
+simpy>=4.1
+pytest>=8
