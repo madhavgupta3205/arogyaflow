@@ -1,0 +1,20 @@
+{
+  "source": "server/src/config/settingsDefaults.ts (PRD §18), written by eval/queue_sim/export_settings.ts",
+  "bandPoints": {
+    "URGENT": 60,
+    "PRIORITY": 30,
+    "ROUTINE": 0
+  },
+  "agingRate": 1,
+  "maxWaitMinutes": 90,
+  "reviewInterleave": 3,
+  "reviewReservationMinutes": 30,
+  "rejoinPosition": 2,
+  "defaultConsultMinutes": {
+    "NEW": 5,
+    "REVIEW": 2
+  },
+  "opdOpenTime": "09:00",
+  "registrationCloseTime": "13:00",
+  "opdCloseTime": "16:00"
+}

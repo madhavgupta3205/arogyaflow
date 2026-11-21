@@ -163,6 +163,29 @@
   - **New npm scripts:** `eval:setup`, `eval:fusion`, `test:eval` (eval pytest, run from `eval/`). CLAUDE.md lists `test:eval` and includes it in the full suite.
   - **Tests:** 16 eval pytest (mask; mean ± std, wins, Wilcoxon against scipy, the 3-of-4 rule), 50 fusion pytest, 684 server, 327 client.
 
+- **Prompt 14 — queue simulation (2026-11-21, §25.1):** `eval/queue_sim/`, `npm run eval:queue` (about 2 s).
+  - **Settings:** `export_settings.ts` (tsx) writes `settings.json` from `SETTINGS_DEFAULTS`. The simulator reads only that file.
+  - **Port and cross-check:** `ordering.py` is a line-by-line port of `computeNewLaneOrder`, `computeReviewLaneOrder`, `isReviewCallableBy`, `callableReviews` and `chooseNext`. `make_golden.ts` runs the real server functions on seeded fixtures and writes `golden.ndjson`:
+    - 300 New-lane sets with score ties, the cap boundary, equal arrivals and missing tokens, plus two non-default Settings
+    - 150 review sets with reservations
+    - 200 chooseNext cases
+    - 80 multi-doctor call sequences with a moving clock
+
+    `test_golden.py` requires identical order and bit-identical scores. Breaking the cap (≥ → >), the interleave, BREAK keeping a reservation, the capped-first rule or the token tie-break each fails it.
+  - **Simulator** (`sim.py`, SimPy):
+    - One department, arrivals for 240 min (registration window from Settings). Doctors call until the queue is empty.
+    - 15% reviews; bands 15/35/50; lognormal consult (Settings means 5/2 min, CV 0.5).
+    - 2 or 3 doctors pull from one queue, each with their own interleave counter. Reviews are reserved 30 min for a random preferred doctor.
+    - FIFO = one arrival-order queue. Both policies see the same patients per seed.
+  - **Scenarios** (`run_sim.py`): ρ 0.70 / 0.85 / 0.95 / 1.05 for each doctor count, plus 40 / 55 / 70 arrivals/h, 20 seeds each. Outputs: `per_seed.csv`, `summary.csv`, `tradeoff.csv`, `tables.md` (the routine cost sits next to the urgent gain), the per-band bar charts at ρ 0.85 and 0.95, and the per-band wait ECDFs.
+  - **Results:**
+    - Urgent median −52 to −92% vs FIFO up to ρ 1.05.
+    - Routine cost at ρ 0.85: median +2 min, p90 +7–8 min. At ρ 0.95: +5 min and +11–12 min.
+    - Routine maximum ≤ 42 min at normal load (20/20 seeds) and ≤ 75.2 min up to ρ 1.05.
+    - **§2.3:** both criteria pass up to ρ 1.05. The urgent criterion **fails in deep overload** (2 doctors at 55/70 per hour, 3 doctors at 70 per hour): capped patients go ahead of Urgent (§7.2), so the order becomes FIFO.
+  - **Tests:** 771 eval pytest (16 fusion; 755 queue: 732 golden, 10 ordering, 13 simulator), 50 fusion pytest, 684 server, 327 client. `test:eval` regenerates `settings.json` and `golden.ndjson` first. `npx tsc -p eval/queue_sim/tsconfig.json` typechecks the tsx scripts.
+  - **Also in this commit:** `fusion_eval.py` writes `run_info.json` with short arrays on one line, so `npm run format:check` passes for the whole repo.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -334,6 +357,13 @@
   - The mask threshold is ≤ 10 of 255 on both sources, with a 0/20 sensitivity check. "Better" for §2.3 = a higher mean over the 20 pairs; p < 0.05 is reported as the stricter reading, with no multiple-comparison correction.
   - The grid uses pairs 25015, 25063, 30066 and 41054 (raw outputs). Committed: CSVs, `tables.md`, `grid.png` and the report. `results/examples/` is gitignored.
 
+- Prompt 14 answers (approved 2026-11-21, all defaults):
+  - Consult CV is 0.5. Arrivals stop at 240 min and doctors keep calling until the queue is empty; calls after 16:00 are reported.
+  - FIFO is one queue for new and review patients, with no reservation. The review reservation is in the simulation (random preferred doctor, 30 min).
+  - "% over 90 min" is over all patients. The overload rates are 40, 55 and 70 per hour.
+  - `settings.json` and `golden.ndjson` are committed, so pytest runs without Node. The fixture is NDJSON so Prettier skips it, which avoids touching `.prettierignore`.
+  - The cap check counts as a pass only when the worst of the 20 seeds is ≤ 90 min. Confidence-interval lower bounds are clipped at 0 for waits and shares, but not for differences.
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
@@ -381,8 +411,11 @@
 - The 30 benchmark sentences are still author-written, not doctor-labelled, and the models and prompt variants were compared on the same set (§25.2 doctor validation and the §25.3 age/gender swaps are still to do).
 - `warmUpKeywords` is tested only on the warm path; the cold cost (~0.7 s) was measured by hand and in the benchmark.
 
+- **Overload: the 90-min cap overrides urgency** (Prompt 14 simulation). With 2–3× more patients than doctors can see, everyone in the backlog is capped, and §7.2 puts capped patients ahead of new Urgent ones, so urgent waits match FIFO (2 doctors at 55/70 per hour). Up to ρ 1.05 this never happens. A possible PRD change, not made here: keep URGENT ahead of capped Priority/Routine patients. Needs your decision.
+- The queue simulation leaves out rejoins (§7.4), referrals (§7.6), breaks (§7.8), call specific, walking time and the morning arrival peak; arrivals are synthetic Poisson. Listed in `eval/queue_sim/REPORT.md`.
+
 ## Next step
-- Prompt 14 — queue simulation (`eval/queue_sim/`, §25.1). Later: decide on adding the background mask to the fusion service (Prompt 11 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
+- Next prompt in the build plan (Prompt 12 case summary / Prompt 13 demo mode). Open decisions for you: add the fusion background mask to the service (Prompt 11 report), and whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.

@@ -17,6 +17,7 @@ import csv
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import time
@@ -132,7 +133,10 @@ def main() -> None:
         "example_pairs": list(EXAMPLE_PAIRS),
         "thresholds": list(SENSITIVITY_THRESHOLDS),
     }
-    (RESULTS / "run_info.json").write_text(json.dumps(info, indent=2) + "\n")
+    # Short arrays on one line, as Prettier formats JSON (keeps `npm run format:check` clean).
+    text = re.sub(r"\[\s+([^\[\]{}]*?)\s+\]", lambda m: "[" + ", ".join(x.strip() for x in m.group(1).split(",")) + "]",
+                  json.dumps(info, indent=2))
+    (RESULTS / "run_info.json").write_text(text + "\n")
     print(f"Wrote {RESULTS / 'per_pair.csv'} ({len(rows)} rows) and run_info.json")
 
 
