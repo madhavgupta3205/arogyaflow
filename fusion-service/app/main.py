@@ -4,6 +4,8 @@ GET  /health -> { ok, model, device }
 POST /fuse   -> multipart mri, pet, method=model|average
              -> { fusedImageBase64, metrics: {entropy, ssim, mutualInformation, qabf}, method, model, ms }
 
+The fused luminance is background-masked (app/masking.py) before colour is recombined and the
+metrics are computed, so the metrics describe the image the doctor sees.
 The SwinFusion model is loaded once at startup and kept in memory. FUSION_MODEL=off skips
 loading it (tests and the fast e2e use method=average); method=model then returns 503.
 Errors use the server's shape: { error: { code, message } }.
@@ -26,6 +28,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .fusers import AVERAGE_NAME, MODEL_NAME, SwinFusionFuser, average_fuse, pick_device
+from .masking import mask_background
 from .metrics import all_metrics
 from .preprocess import MAX_BYTES, ImageError, decode_image, encode_png, prepare_pair, recombine
 
@@ -158,7 +161,9 @@ def create_app(fuser_factory: Callable[[], Fuser | None] = _default_factory) -> 
             pet = decode_image(files["pet"], "pet", grayscale=False)
             t0 = time.perf_counter()
             pair = prepare_pair(mri, pet)
-            fused_y = fuser.fuse(pair.mri, pair.pet_y) if method == "model" else average_fuse(pair.mri, pair.pet_y)
+            raw_y = fuser.fuse(pair.mri, pair.pet_y) if method == "model" else average_fuse(pair.mri, pair.pet_y)
+            # Background outside the head -> black, for every method; metrics use the masked image.
+            fused_y = mask_background(raw_y, pair.mri, pair.pet_y)
             fused = recombine(fused_y, pair.pet_ycrcb)
             png = encode_png(fused)
             ms = (time.perf_counter() - t0) * 1000

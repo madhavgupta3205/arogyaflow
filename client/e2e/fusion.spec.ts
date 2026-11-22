@@ -220,6 +220,9 @@ test('Fusion: order MRI + PET → upload a real pair → fusion ready → review
     await expect(metrics.nth(2)).toContainText('Mutual information (MI)');
     await expect(metrics.nth(3)).toContainText('How well edges from both scans are kept');
     await expect(viewer).toContainText('Pixel averaging (baseline)');
+    await expect(viewer.getByTestId('fusion-background')).toHaveText(
+      'Background outside the head set to black (threshold 10)',
+    );
 
     // The originals are still listed with their files.
     await expect(doctor.getByTestId('review-panel').getByTestId('result-file')).toHaveCount(2);

@@ -678,6 +678,7 @@
         "better": "Better",
         "model": "Model",
         "time": "Fusion time",
+        "background": "Background outside the head set to black (threshold 10)",
         "modelNames": {
           "swinfusion": "SwinFusion (CNN + Transformer)",
           "average": "Pixel averaging (baseline)"

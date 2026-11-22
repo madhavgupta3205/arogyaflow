@@ -16,7 +16,8 @@ import pandas as pd  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from masking import DEFAULT_THRESHOLD, SENSITIVITY_THRESHOLDS  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1] / "fusion-service"))  # app.masking is numpy only
+from app.masking import DEFAULT_THRESHOLD, SENSITIVITY_THRESHOLDS  # noqa: E402
 from stats import (  # noqa: E402
     CRITERION_NEED, METRIC_LABELS, METRICS, better_by_mean, criterion_met, mean_std, win_counts, wilcoxon_p,
 )

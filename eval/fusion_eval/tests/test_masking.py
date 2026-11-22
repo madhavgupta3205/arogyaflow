@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from masking import DEFAULT_THRESHOLD, SENSITIVITY_THRESHOLDS, apply_mask, background_mask
+from app.masking import DEFAULT_THRESHOLD, SENSITIVITY_THRESHOLDS, apply_mask, background_mask
 
 
 def test_default_threshold_is_in_the_sensitivity_set():

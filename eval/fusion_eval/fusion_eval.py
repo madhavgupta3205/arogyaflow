@@ -3,7 +3,9 @@
 For every MRI-PET pair in datasets/fusion it runs SwinFusion, averaging and maximum selection
 through the fusion service's own code (fusion-service/app: decode, §10.3 preprocessing, fusers,
 recombination, §10.5 metrics), so the numbers describe the live service. Each method is scored
-raw and with the background mask (masking.py) at several thresholds.
+raw and with the background mask (fusion-service/app/masking.py) at several thresholds. The fusers
+are called directly, so "raw" is the unmasked fuser output; the live service's /fuse adds the mask
+at the default threshold, which equals the "masked, 10" variant here.
 
 Writes results/per_pair.csv, results/run_info.json and results/examples/ (the grid's images).
 Step 2 (summarize.py, eval/.venv) computes the tables, the tests and the grid.
@@ -31,12 +33,11 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 sys.path.insert(0, str(REPO / "fusion-service"))
-sys.path.insert(0, str(HERE))
 
 from app.fusers import average_fuse, SwinFusionFuser  # noqa: E402
+from app.masking import SENSITIVITY_THRESHOLDS, apply_mask, background_mask  # noqa: E402
 from app.metrics import all_metrics  # noqa: E402
 from app.preprocess import decode_image, encode_png, prepare_pair, recombine  # noqa: E402
-from masking import SENSITIVITY_THRESHOLDS, apply_mask, background_mask  # noqa: E402
 
 DATASET = REPO / "datasets" / "fusion"
 RESULTS = HERE / "results"
@@ -55,7 +56,8 @@ def max_fuse(mri: np.ndarray, pet_y: np.ndarray) -> np.ndarray:
 
 def run_method(fuse: Callable[[np.ndarray, np.ndarray], np.ndarray], mri_raw: np.ndarray, pet_raw: np.ndarray):
     """Same steps and timing window as the service's POST /fuse `ms`
-    (preprocessing + fusion + recombination + PNG encoding; decoding is outside)."""
+    (preprocessing + fusion + recombination + PNG encoding; decoding is outside), but without the
+    service's background mask: fused_y is the raw fuser output, masked per variant by the caller."""
     t0 = time.perf_counter()
     pair = prepare_pair(mri_raw, pet_raw)
     fused_y = fuse(pair.mri, pair.pet_y)

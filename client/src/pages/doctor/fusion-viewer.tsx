@@ -431,6 +431,11 @@ function TechnicalDetails({ fusion }: { fusion: NonNullable<VisitDetail['visit']
           {t('doctor.fusion.details.model')}: {modelName} · {t('doctor.fusion.details.time')}:{' '}
           {formatFusionTime(fusion.ms)}
         </p>
+        {/* The fusion service masks every method (fusion-service/app/masking.py, threshold 10),
+            so the metrics above are for the image shown. */}
+        <p className="mt-1 text-xs text-muted-foreground" data-testid="fusion-background">
+          {t('doctor.fusion.details.background')}
+        </p>
       </div>
     </CollapsiblePanel>
   );

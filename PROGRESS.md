@@ -186,6 +186,13 @@
   - **Tests:** 771 eval pytest (16 fusion; 755 queue: 732 golden, 10 ordering, 13 simulator), 50 fusion pytest, 684 server, 327 client. `test:eval` regenerates `settings.json` and `golden.ndjson` first. `npx tsc -p eval/queue_sim/tsconfig.json` typechecks the tsx scripts.
   - **Also in this commit:** `fusion_eval.py` writes `run_info.json` with short arrays on one line, so `npm run format:check` passes for the whole repo.
 
+- **Fusion service: background mask** (2026-11-22, follows the Prompt 11 report):
+  - `fusion-service/app/masking.py` (moved from `eval/fusion_eval/`; numpy only). `/fuse` sets the fused Y to 0 where MRI and PET Y are both ≤ `BACKGROUND_THRESHOLD` (10), for both methods, before recombining colour. Metrics are on the masked Y.
+  - The eval imports the mask from there and still calls the fusers directly, so "raw" is unmasked. Re-run: all 240 metric rows identical to the committed CSV (only timings differ; the committed results were kept).
+  - Doctor Technical details: "Background outside the head set to black (threshold 10)" (fusion e2e checks it).
+  - Smoke, real SwinFusion on MPS, pair 25015 via `/fuse`: EN 4.62 → 3.51, SSIM 0.249 → 0.795, MI 2.91 → 2.80, Qabf 0.842 → 0.831 (raw → served); 64% background; 1.7 s.
+  - Tests: 56 fusion pytest (+6), 771 eval, 684 server, 327 client; fusion e2e 3/3.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -368,7 +375,7 @@
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
-- SwinFusion output background is dark grey rather than pure black. It is cosmetic, but it costs raw SSIM (Prompt 11); masking is recommended.
+- The background mask zeroes luminance only, so PET colour-map pixels that are dark blue (Y ≤ 10, e.g. BGR 90,0,0) keep their chroma: 1–8% of background pixels stay faintly blue (max 80) in the served image. Zeroing Cr/Cb there too would make them black (not done; outside the spec).
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
@@ -392,7 +399,7 @@
 - iOS Safari has no Vibration API: the alert beeps only. Phone browsers may still throttle a page in the background, so the patient has to keep the page open (the help text says so).
 - LAN demo: the first time `npm run dev` listens on the Wi-Fi, macOS may ask to allow incoming connections for node. Allow it, or phones can't reach :5173. Hospital or college Wi-Fi with client isolation will block phone → Mac traffic (use a phone hotspot).
 - Diagnostics uploads have no progress bar (≤ 10 MB on the LAN is quick).
-- **§2.3 fusion criterion is met only with background masking** (Prompt 11). Raw, as the live service scores, SwinFusion wins EN and Qabf but loses SSIM and MI on all 20 pairs; its grey background costs SSIM. The mask was chosen after seeing the raw scores (the report says so). MI is lower inside the brain too. The report recommends adding the mask to the service as post-processing (a separate prompt; constant 10; note it in Technical details). The live service is unchanged.
+- **§2.3 fusion criterion is met only with background masking** (Prompt 11). Raw, as the live service scores, SwinFusion wins EN and Qabf but loses SSIM and MI on all 20 pairs; its grey background costs SSIM. The mask was chosen after seeing the raw scores (the report says so). MI is lower inside the brain too. The live service now applies the mask, so its metrics are the masked ones; the panel should see both scorings.
 - Max selection exists only in the evaluation (`eval/fusion_eval/fusion_eval.py`); the live service offers model and average only.
 - The fusion service runs one inference at a time; a burst of pairs queues (≈ 2 s each on MPS), well inside the 60 s timeout for a demo.
 - "Fusion started" names the token only when today's radiology list already has the visit (it normally does: the MRI row). Otherwise the toast has no token.
@@ -415,7 +422,7 @@
 - The queue simulation leaves out rejoins (§7.4), referrals (§7.6), breaks (§7.8), call specific, walking time and the morning arrival peak; arrivals are synthetic Poisson. Listed in `eval/queue_sim/REPORT.md`.
 
 ## Next step
-- Next prompt in the build plan (Prompt 12 case summary / Prompt 13 demo mode). Open decisions for you: add the fusion background mask to the service (Prompt 11 report), and whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
+- Next prompt in the build plan (Prompt 12 case summary / Prompt 13 demo mode). Open decision for you: whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.
