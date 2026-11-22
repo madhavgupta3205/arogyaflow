@@ -194,6 +194,28 @@
   - Tests: 56 fusion pytest (+6), 771 eval, 684 server, 327 client; fusion e2e 3/3.
 - **Fusion mask: pure black background** (2026-11-22): masked pixels also get Cr = Cb = 128 (`neutralise_chroma`), so they recombine to exactly (0, 0, 0). Before, the PET colour map's dark blue (Y ≤ 10, e.g. BGR 90,0,0) kept its chroma on 1–8% of background pixels (max 80). Pair 25015 with real SwinFusion: background max 0; metrics unchanged (luminance only). Tests: 60 fusion pytest (+4); fusion e2e 3/3.
 
+- **Prompt 12 — case history from records, structured part only (2026-11-23, §8A):** scope cut by you. The AI summary (§8A.6–§8A.9) moved to Phase 2.
+  - **Server** (`services/summary/`, pure + a loader):
+    - `buildInput.ts` (§8A.4): previous visits of the patient (all depts, current visit excluded) within `summaryLookbackDays`, newest `summaryMaxVisits`. Excluded: NO_SHOW, NOT_SEEN_DAY_END and not-yet-seen visits (WAITING/CALLED/IN_CONSULT/MISSED). EXPIRED is included (approved Q1).
+    - Age and gender only (no name/phone), text fields cut to `summaryFieldCharLimit`, file names only. Refs V1 = oldest. Also builds the `refMap` and a SHA-256 `inputHash` of canonical JSON, ready for the Phase 2 cache. No prompt cap yet (Phase 2).
+    - `facts.ts` (§8A.5): counts, timeline (newest first; a referral chain is kept as one group, E34), tests history, open items (test pending, review expired, referral not completed, earlier red flag / Emergency redirect) and "not recorded" (empty chief complaint / notes / advice of a consulted visit, completed test without a result note). Every item carries its ref and visitId.
+    - `summary.service.ts` `getCaseHistory`: facts rebuilt on every request, so it is never out of date.
+  - **API:** `GET /visits/:id/summary` → `{ firstVisit, facts, summary: null, stale: false }`. New permission `caseSummary` (DOCTOR, any doctor, like History).
+  - **Doctor View:** the "Case history (from records)" card (`pages/doctor/case-history-card.tsx`) replaces the empty slot on the consult and review screens. It is not labelled AI and has no AI tag. It shows:
+    - the counts line ("5 previous visits (Jan–Oct 2026) · Neurology ×4 · General Medicine ×1") and "N older visits not included"
+    - open items (amber notice) or "No open items."
+    - Visits and Tests history tables
+    - "Not recorded: …" and a source note
+    - "First visit — no previous records." (E30)
+    - loading and error states
+  - **Chips:** every line has a `[V2 ↗]` chip that expands that visit in History, scrolls to it, focuses its header and outlines it for 2 s (instant jump, no smooth scroll: arogya-ui §1) (`history-nav.ts`; History is now controlled). A chip whose visit isn't in the History list is disabled.
+  - `ReservedSlot` removed (no slots left). The styleguide → Doctor View parts shows the card with sample facts (`pages/dev/case-history-fixtures.ts`).
+  - **Screenshots** (1366×768, `e2e/case-history.spec.ts` → `.shots/case-history-*`): ready, card body, tests, chip → History, loading, error, first visit, plus the styleguide card. Reviewed against arogya-ui §1/§6. Nothing banned, and no overflow with "Dr. Venkatasubramanian Raghunathan". Fixed after the first pass:
+    - the referral-chain rule only showed on the chain's first row (TableBody clears the last row's borders; the rule now sits on the cell)
+    - "Neurology · Dr. Neha Mehta" wrapped mid-name (the doctor now has its own muted line)
+    - the error copy now says the visit list below still works
+  - **Tests:** 726 server (42 new: `buildInput.test.ts`, `facts.test.ts`, `routes/summary.test.ts` incl. 403 STAFF/TECH, 401, 404, no name/phone, EXPIRED in / NO_SHOW out; permission matrix), 339 client (12 new, `lib/case-history.test.ts`), 33 e2e incl. the new `case-history.spec.ts` (Gurpreet: counts, E34 chain, chips expand + scroll + focus History, loading/error, first visit) and `doctor-view.spec.ts` (card on the review screen), 60 fusion, 771 eval.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -372,6 +394,16 @@
   - `settings.json` and `golden.ndjson` are committed, so pytest runs without Node. The fixture is NDJSON so Prettier skips it, which avoids touching `.prettierignore`.
   - The cap check counts as a pass only when the worst of the 20 seeds is ≤ 90 min. Confidence-interval lower bounds are clipped at 0 for waits and shares, but not for differences.
 
+- **Prompt 12 answers (2026-11-23):**
+  - **Scope:** only the code-built case history. **The LLM summary is Phase 2:** prompt, validation, `CaseSummary` cache and "Out of date", prefetch on call, queue, eval script, Copy to notes, feedback and `summary:changed`.
+  - **Built so the Phase 2 layer slots in:**
+    - the LLM takes `buildSummaryInput`'s input and cites its refs
+    - the response already has `summary`/`stale`
+    - the card has a place for the AI parts above Open items
+  - EXPIRED visits are included (PRD §8A.4 lists them as excluded; they hold a real consult and tests, and §8A.5 needs "review expired" as an open item). "First visit" = no includable previous visit (a patient with only a no-show sees "First visit").
+  - **§17 addition:** `GET /visits/:id/summary` also returns `facts` (the PRD shape is `{ summary, stale, firstVisit }`). **New permission key** `caseSummary` `{ DOCTOR: 'all' }`.
+  - A visit's date is its `arrivalAt`, the same as History. A past REVIEW-lane visit therefore shows its review date, and its tests show the day they were ordered (often the day before).
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
@@ -421,8 +453,11 @@
 - **Overload: the 90-min cap overrides urgency** (Prompt 14 simulation). With 2–3× more patients than doctors can see, everyone in the backlog is capped, and §7.2 puts capped patients ahead of new Urgent ones, so urgent waits match FIFO (2 doctors at 55/70 per hour). Up to ρ 1.05 this never happens. A possible PRD change, not made here: keep URGENT ahead of capped Priority/Routine patients. Needs your decision.
 - The queue simulation leaves out rejoins (§7.4), referrals (§7.6), breaks (§7.8), call specific, walking time and the morning arrival peak; arrivals are synthetic Poisson. Listed in `eval/queue_sim/REPORT.md`.
 
+- **AI case summary is not built (moved to Phase 2, Prompt 12 scope change).** Still open from §8A: the LLM summary, citation and dose checks, cache and "Out of date", prefetch, queue and timeout, AC29–AC34 for AI text, the §8A.11 evaluation, and deleting summaries on demo reset. PRD §8A itself was not edited.
+- Case history chips only work for visits in the History list (newest 20 of any status). With ≤ `summaryMaxVisits` (10) included visits this only fails if more than 10 newer no-show/day-end visits sit in between; the chip is then disabled.
+
 ## Next step
-- Next prompt in the build plan (Prompt 12 case summary / Prompt 13 demo mode). Open decision for you: whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
+- Next prompt in the build plan (Prompt 13 demo mode). The AI case summary is Phase 2 (§8A.6–§8A.9 on top of `services/summary/`). Open decision for you: whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.

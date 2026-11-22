@@ -21,13 +21,15 @@ const MATRIX: Record<Permission, [Scope | null, Scope | null, Scope | null, Scop
   // §17.8 additions (Prompt 10)
   runFusion: [null, 'all', 'all', null],
   viewFusionImage: [null, 'all', null, null],
+  // §8A.2 (Prompt 12)
+  caseSummary: [null, 'all', null, null],
 };
 const ACTORS: Actor[] = ['STAFF', 'DOCTOR', 'TECHNICIAN', 'PUBLIC'];
 
 describe('§4.2 permission matrix', () => {
-  it('has exactly the matrix rows (§4.2 + the Prompt 7/10 additions)', () => {
+  it('has exactly the matrix rows (§4.2 + the Prompt 7/10/12 additions)', () => {
     expect(PERMISSION_KEYS.sort()).toEqual(Object.keys(MATRIX).sort());
-    expect(PERMISSION_KEYS).toHaveLength(17);
+    expect(PERMISSION_KEYS).toHaveLength(18);
   });
 
   const cases = Object.entries(MATRIX).flatMap(([action, scopes]) =>

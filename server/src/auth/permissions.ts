@@ -49,6 +49,8 @@ export const PERMISSIONS = {
   runFusion: { DOCTOR: 'all', TECHNICIAN: 'all' },
   /** View the fused image (§17.8; Prompt 10). Any doctor, like result files. */
   viewFusionImage: { DOCTOR: 'all' },
+  /** Case history card (§8A.2: DOCTOR only; any doctor, like History; Prompt 12). */
+  caseSummary: { DOCTOR: 'all' },
 } as const satisfies Record<string, Partial<Record<Actor, Scope>>>;
 
 export type Permission = keyof typeof PERMISSIONS;

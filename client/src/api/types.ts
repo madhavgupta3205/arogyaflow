@@ -465,3 +465,94 @@ export interface CompletedTodayItem {
   /** §17 addition (Prompt 10): the visit's fusion status, for the §11.4 chip. */
   fusionStatus: FusionStatus;
 }
+
+// §17 GET /visits/:id/summary (§8A.12; Prompt 12): the structured case history built by
+// code from the records (§8A.5). `summary` / `stale` belong to the Phase 2 AI layer.
+export interface CaseRefLink {
+  /** Null when the other end isn't one of the listed visits. */
+  ref: string | null;
+  visitId: string;
+  dept: DeptCode;
+  status: VisitStatus;
+  outcome: VisitOutcome | null;
+  /** The other end is the visit being seen now. */
+  current: boolean;
+}
+
+export interface CaseCounts {
+  visits: number;
+  /** IST `YYYY-MM-DD`. */
+  firstDate: string;
+  lastDate: string;
+  byDept: { dept: DeptCode; count: number }[];
+  /** Visits left out by `summaryMaxVisits`. */
+  omitted: number;
+}
+
+export interface CaseTimelineEntry {
+  ref: string;
+  visitId: string;
+  date: string;
+  dept: DeptCode;
+  doctor: string | null;
+  lane: Lane;
+  band: Band;
+  status: VisitStatus;
+  outcome: VisitOutcome | null;
+  chiefComplaint?: string;
+  /** Ref of the first visit of its referral chain (E34). */
+  chain: string;
+  referredFrom: CaseRefLink | null;
+  referredTo: CaseRefLink | null;
+}
+
+export interface CaseTestFact {
+  ref: string;
+  visitId: string;
+  orderId: string;
+  testKey: string;
+  name: string;
+  orderedAt: string;
+  status: TestOrderStatus;
+  completedAt?: string;
+  resultNote?: string;
+  cancelReason?: string;
+  fileCount: number;
+}
+
+interface CaseOpenBase {
+  ref: string;
+  visitId: string;
+  date: string;
+}
+export type CaseOpenItem =
+  | (CaseOpenBase & { kind: 'TEST_PENDING'; testName: string })
+  | (CaseOpenBase & { kind: 'REVIEW_EXPIRED' })
+  | (CaseOpenBase & {
+      kind: 'REFERRAL_NOT_COMPLETED';
+      targetDept: DeptCode;
+      targetRef: string | null;
+    })
+  | (CaseOpenBase & { kind: 'RED_FLAG'; redFlags: RedFlagKey[]; redirected: boolean });
+
+export interface CaseNotRecorded {
+  ref: string;
+  visitId: string;
+  field: 'chiefComplaint' | 'notes' | 'advice' | 'resultNote';
+  testName?: string;
+}
+
+export interface CaseFacts {
+  counts: CaseCounts;
+  timeline: CaseTimelineEntry[];
+  tests: CaseTestFact[];
+  openItems: CaseOpenItem[];
+  notRecorded: CaseNotRecorded[];
+}
+
+export interface CaseHistoryResponse {
+  firstVisit: boolean;
+  facts: CaseFacts | null;
+  summary: null;
+  stale: boolean;
+}

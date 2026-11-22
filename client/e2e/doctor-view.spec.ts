@@ -7,7 +7,7 @@ import { API, apiGet, apiLogin, apiPost, bearer, register, signedIn, SHOTS } fro
 //  3. Anil: consult (masked phone, triage, history, prefill, change band) → order MRI + PET
 //     (chief complaint, notes and advice saved); the tests are completed and checked in
 //     through the API → the review is "Yours" → Call specific → the review screen shows
-//     the files, history and summary slot → Order more tests (CBC) → second review shows
+//     the files, history and case history card → Order more tests (CBC) → second review shows
 //     the first review read-only → Refer to Neurology (review notes appended, dated);
 //  4. Anil: a NEW-lane consult → Complete saves the notes;
 //  5. Harpreet: Refer to Neurology → in the Neurology queue with the original arrival time;
@@ -222,10 +222,8 @@ test('Doctor View: race, consult → tests → review, not here, refer, break', 
     await expect(triage.getByText('Duration')).toBeVisible();
     await expect(triage.getByText('1–3 days')).toBeVisible();
     await expect(triage.getByTestId('band-note')).toHaveText('As suggested');
-    // Labelled empty slot for the case summary (neutral wording).
-    await expect(panel.getByTestId('slot-summary')).toContainText(
-      'Case history summary appears here',
-    );
+    // §8A case history from records (Prompt 12).
+    await expect(panel.getByTestId('case-history')).toContainText('Case history (from records)');
     await expect(anil.locator('body')).not.toContainText('Prompt');
     // History: click to expand shows the advice.
     const first = panel.getByTestId('history-item').first();
@@ -329,10 +327,9 @@ test('Doctor View: race, consult → tests → review, not here, refer, break', 
     await expect(panel.getByTestId('fusion-viewer')).toContainText(
       'AI-fused image — visual aid only, not a diagnosis',
     );
-    // §8A.2: case summary slot + History on the review screen too.
-    await expect(panel.getByTestId('slot-summary')).toContainText(
-      'Case history summary appears here',
-    );
+    // §8A.2: the case history card + History on the review screen too.
+    await expect(panel.getByTestId('case-history')).toContainText('Case history (from records)');
+    await expect(panel.getByTestId('case-counts')).toContainText('previous visit');
     const hist = panel.getByTestId('history-item').first();
     await expect(hist).toBeVisible();
     await hist.getByRole('button').click();

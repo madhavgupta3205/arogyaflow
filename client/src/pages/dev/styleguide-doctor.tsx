@@ -2,7 +2,6 @@ import * as React from 'react';
 import { MoreHorizontalIcon } from 'lucide-react';
 import { AiTag, BandChip, StatusChip, TagChip, YoursChip } from '@/components/chips';
 import { ElapsedTimer } from '@/components/elapsed-timer';
-import { ReservedSlot } from '@/components/reserved-slot';
 import { ResultFiles } from '@/components/result-files';
 import { Button } from '@/components/ui/button';
 import {
@@ -11,7 +10,10 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { CollapsiblePanel } from '@/components/ui/collapsible-panel';
 import en from '@/i18n/en.json';
+import { CaseHistoryFacts, VisitRefChip } from '@/pages/doctor/case-history-card';
+import { SAMPLE_CASE_FACTS } from './case-history-fixtures';
 import { DOCTOR_SECTION } from './sample-data';
 
 // Prompt 6: the design-system parts added for the Doctor View (§11.3).
@@ -74,12 +76,31 @@ export function DoctorPartsSection({
           </div>
           <p className="mt-2 text-table font-semibold">{en.doctor.fusion.disclaimer}</p>
         </Sub>
-        <Sub title="Reserved slot (later prompt; no fake content)">
+        <Sub title="Case history from records (§8A.5; Prompt 12): visit-ref chips, a referral chain, open items">
           <div className="flex flex-col gap-3">
-            <ReservedSlot
-              title={en.doctor.slots.summary.title}
-              detail={en.doctor.slots.summary.detail}
-            />
+            <div className="flex items-center gap-2">
+              <VisitRefChip refLabel="V2" date="2026-03-13" available onShow={() => {}} />
+              <VisitRefChip refLabel="V9" date="" available={false} onShow={() => {}} />
+            </div>
+            <CollapsiblePanel defaultOpen title={en.doctor.caseHistory.title}>
+              <CaseHistoryFacts
+                facts={SAMPLE_CASE_FACTS}
+                chip={(ref, id, date) => (
+                  <VisitRefChip
+                    key={`${ref}-${id}`}
+                    refLabel={ref}
+                    date={date}
+                    available
+                    onShow={() => {}}
+                  />
+                )}
+              />
+            </CollapsiblePanel>
+            <CollapsiblePanel defaultOpen title={en.doctor.caseHistory.title}>
+              <p className="px-4 py-3 text-table text-muted-foreground">
+                {en.doctor.caseHistory.firstVisit}
+              </p>
+            </CollapsiblePanel>
           </div>
         </Sub>
         <Sub title="Result files: a PDF (open only) and none uploaded">

@@ -3,7 +3,6 @@ import { errorMessage } from '@/api/client';
 import { useCatalogue, useCompleteVisit } from '@/api/queries';
 import type { VisitDetail } from '@/api/types';
 import { StatusChip } from '@/components/chips';
-import { ReservedSlot } from '@/components/reserved-slot';
 import { ResultFiles } from '@/components/result-files';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
@@ -13,6 +12,8 @@ import { useStaffT } from '@/i18n/use-staff-t';
 import { visitToken } from '@/lib/doctor';
 import { FusionViewer } from './fusion-viewer';
 import { OrderTestsDialog, type OrderTarget } from './order-tests-dialog';
+import { CaseHistoryCard } from './case-history-card';
+import { useHistoryNav } from './history-nav';
 import { PatientHistory } from './patient-history';
 import { ReferDialog, type ReferTarget } from './refer-dialog';
 import { ActionBar, Fact, Facts, PatientHeader, Region } from './visit-parts';
@@ -39,6 +40,7 @@ export function ReviewPanel({
   const [orderTarget, setOrderTarget] = React.useState<OrderTarget | null>(null);
   const [referTarget, setReferTarget] = React.useState<ReferTarget | null>(null);
   const complete = useCompleteVisit();
+  const historyNav = useHistoryNav();
   const first = visit.consult ?? {};
   const hasFirst = Boolean(first.chiefComplaint || first.notes || first.advice);
   const earlier = visit.review ?? {};
@@ -152,15 +154,12 @@ export function ReviewPanel({
 
         {/* §10.6 / §11.3: only when the visit has an MRI + PET fusion (E22: none otherwise). */}
         <FusionViewer detail={detail} />
-        <ReservedSlot
-          testId="slot-summary"
-          title={t('doctor.slots.summary.title')}
-          detail={t('doctor.slots.summary.detail')}
-        />
+        <CaseHistoryCard visitId={visit._id} history={detail.history} nav={historyNav} />
         <PatientHistory
           history={detail.history}
           historyTests={detail.historyTests}
           doctorName={doctorName}
+          nav={historyNav}
         />
 
         <div className="grid gap-4">

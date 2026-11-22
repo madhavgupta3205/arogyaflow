@@ -17,6 +17,9 @@ export const qk = {
   lookup: ['lookup'] as const,
   visit: (id: string) => ['visit', id] as const,
   visits: ['visit'] as const,
+  // Case history (Prompt 12): under the visit key, so every event that refetches visits
+  // (visit:changed, tests:changed, queue:changed) also rebuilds it.
+  caseHistory: (id: string) => ['visit', id, 'case-history'] as const,
   // Public pages (Prompt 7): every §15 event in their rooms refetches them.
   public: ['public'] as const,
   publicVisit: (publicId: string) => ['public', 'visit', publicId] as const,

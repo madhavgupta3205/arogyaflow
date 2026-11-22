@@ -9,6 +9,7 @@ import { toast } from '@/components/ui/toast';
 import { useStaffT } from '@/i18n/use-staff-t';
 import { ApiError, apiFetch, errorMessage } from './client';
 import type {
+  CaseHistoryResponse,
   CatalogueTest,
   CompletedTodayItem,
   TestCategory,
@@ -162,6 +163,14 @@ export function useVisitDetail(id: string | null, opts: { live?: boolean } = {})
     enabled: id !== null,
     // The Doctor View's active patient is a live view (§15 refetch + safety interval).
     ...(opts.live ? LIVE : {}),
+  });
+}
+
+/** §8A case history card (DOCTOR). Facts are built per request, so a refetch is current. */
+export function useCaseHistory(visitId: string) {
+  return useQuery({
+    queryKey: qk.caseHistory(visitId),
+    queryFn: () => apiFetch<CaseHistoryResponse>(`/visits/${visitId}/summary`),
   });
 }
 

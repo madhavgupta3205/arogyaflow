@@ -3,7 +3,6 @@ import { errorMessage } from '@/api/client';
 import { useCompleteVisit } from '@/api/queries';
 import type { VisitDetail } from '@/api/types';
 import { ChangeBandDialog } from '@/components/change-band-dialog';
-import { ReservedSlot } from '@/components/reserved-slot';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/input';
@@ -12,6 +11,8 @@ import { useStaffT } from '@/i18n/use-staff-t';
 import { chiefComplaintPrefill, visitToken } from '@/lib/doctor';
 import type { Band } from '@/lib/domain';
 import { OrderTestsDialog, type OrderTarget } from './order-tests-dialog';
+import { CaseHistoryCard } from './case-history-card';
+import { useHistoryNav } from './history-nav';
 import { PatientHistory } from './patient-history';
 import { ReferDialog, type ReferTarget } from './refer-dialog';
 import { ActionBar, PatientHeader, TriageCard } from './visit-parts';
@@ -40,6 +41,7 @@ export function ConsultPanel({
     band: Band;
   } | null>(null);
   const complete = useCompleteVisit();
+  const historyNav = useHistoryNav();
 
   function onComplete() {
     complete.mutate(
@@ -62,15 +64,12 @@ export function ConsultPanel({
       <PatientHeader visit={visit} patient={patient} />
       <div className="flex flex-1 flex-col gap-4 px-6 py-4">
         <TriageCard visit={visit} />
-        <ReservedSlot
-          testId="slot-summary"
-          title={t('doctor.slots.summary.title')}
-          detail={t('doctor.slots.summary.detail')}
-        />
+        <CaseHistoryCard visitId={visit._id} history={detail.history} nav={historyNav} />
         <PatientHistory
           history={detail.history}
           historyTests={detail.historyTests}
           doctorName={doctorName}
+          nav={historyNav}
         />
         <div className="grid gap-4">
           <Field

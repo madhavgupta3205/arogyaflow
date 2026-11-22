@@ -624,12 +624,6 @@
       "failed": "Couldn't refer the patient.",
       "pickDept": "Pick a department."
     },
-    "slots": {
-      "summary": {
-        "title": "Case history summary",
-        "detail": "Case history summary appears here"
-      }
-    },
     "unsaved": "Unsaved notes stay on this screen until you complete, order tests or refer.",
     "fusion": {
       "title": "MRI + PET fusion",
@@ -706,6 +700,57 @@
           "better": "Higher (0–1)"
         }
       }
+    },
+    "caseHistory": {
+      "title": "Case history (from records)",
+      "visitsMeta_one": "{{count}} visit",
+      "visitsMeta_other": "{{count}} visits",
+      "firstVisit": "First visit — no previous records.",
+      "loading": "Loading the case history",
+      "error": "Couldn't load the case history. The previous visits below are not affected.",
+      "omitted_one": "{{count}} older visit not included.",
+      "omitted_other": "{{count}} older visits not included.",
+      "openTitle": "Open items",
+      "noOpen": "No open items.",
+      "visitsTitle": "Visits",
+      "testsTitle": "Tests history",
+      "noTests": "No tests in these visits.",
+      "col": {
+        "date": "Date",
+        "visit": "Department and doctor",
+        "outcome": "Outcome",
+        "complaint": "Chief complaint",
+        "source": "Source",
+        "test": "Test",
+        "ordered": "Ordered",
+        "status": "Status",
+        "result": "Result note"
+      },
+      "stillOpen": "Still open: {{status}}",
+      "referredTo": "Referred to {{dept}}",
+      "referredToNow": "Referred to {{dept}} (this visit)",
+      "referredFrom": "From {{dept}}",
+      "cancelled": "Cancelled: {{reason}}",
+      "noResultNote": "No result note",
+      "files_one": "{{count}} file",
+      "files_other": "{{count}} files",
+      "open": {
+        "testPending": "{{test}} ordered {{date}} — not completed",
+        "reviewExpired": "Review expired without being seen (visit of {{date}})",
+        "referral": "Referral to {{dept}} on {{date}} — not completed",
+        "redFlag": "Red flag at registration on {{date}}, kept in OPD:",
+        "redirected": "Sent to Emergency on {{date}}:"
+      },
+      "notRecordedTitle": "Not recorded:",
+      "notRecorded": {
+        "chiefComplaint": "chief complaint",
+        "notes": "clinical notes",
+        "advice": "advice",
+        "resultNote": "{{test}} result note"
+      },
+      "sourceNote": "Built from typed notes and test result notes only. Report files are not read — open them in History.",
+      "chipLabel": "Show visit {{ref}} of {{date}} in History",
+      "chipMissing": "Visit {{ref}} is not in the History list"
     }
   },
   "patient": {
