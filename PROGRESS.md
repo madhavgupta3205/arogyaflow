@@ -192,6 +192,7 @@
   - Doctor Technical details: "Background outside the head set to black (threshold 10)" (fusion e2e checks it).
   - Smoke, real SwinFusion on MPS, pair 25015 via `/fuse`: EN 4.62 → 3.51, SSIM 0.249 → 0.795, MI 2.91 → 2.80, Qabf 0.842 → 0.831 (raw → served); 64% background; 1.7 s.
   - Tests: 56 fusion pytest (+6), 771 eval, 684 server, 327 client; fusion e2e 3/3.
+- **Fusion mask: pure black background** (2026-11-22): masked pixels also get Cr = Cb = 128 (`neutralise_chroma`), so they recombine to exactly (0, 0, 0). Before, the PET colour map's dark blue (Y ≤ 10, e.g. BGR 90,0,0) kept its chroma on 1–8% of background pixels (max 80). Pair 25015 with real SwinFusion: background max 0; metrics unchanged (luminance only). Tests: 60 fusion pytest (+4); fusion e2e 3/3.
 
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
@@ -375,7 +376,6 @@
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
-- The background mask zeroes luminance only, so PET colour-map pixels that are dark blue (Y ≤ 10, e.g. BGR 90,0,0) keep their chroma: 1–8% of background pixels stay faintly blue (max 80) in the served image. Zeroing Cr/Cb there too would make them black (not done; outside the spec).
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.

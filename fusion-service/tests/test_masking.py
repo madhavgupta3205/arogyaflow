@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from app.masking import BACKGROUND_THRESHOLD, mask_background
+from app.masking import BACKGROUND_THRESHOLD, NEUTRAL_CHROMA, background_mask, mask_background, neutralise_chroma
 from app.metrics import all_metrics
-from app.preprocess import SIZE, decode_image, prepare_pair
+from app.preprocess import SIZE, decode_image, prepare_pair, recombine
 from tests.conftest import png_bytes
 
 GREY = 14  # SwinFusion-style dark-grey background
@@ -82,9 +82,7 @@ def test_fuse_endpoint_masks_every_method_and_scores_the_masked_image(method):
     body = r.json()
     img = cv2.imdecode(np.frombuffer(base64.b64decode(body["fusedImageBase64"]), np.uint8), cv2.IMREAD_COLOR)
     background = (mri <= BACKGROUND_THRESHOLD) & (pet_y <= BACKGROUND_THRESHOLD)
-    # Black, not grey. (The PET here is grey, so its Cr/Cb are neutral; a coloured PET keeps its own
-    # chroma where only the luminance is masked.)
-    assert (img[background] == 0).all()
+    assert (img[background] == 0).all()  # black, not grey
     assert (img[~background].max(axis=1) > 0).all()
 
     # Metrics are computed on the masked luminance (what the doctor sees).
@@ -95,3 +93,56 @@ def test_fuse_endpoint_masks_every_method_and_scores_the_masked_image(method):
     assert body["metrics"] == all_metrics(pair.mri, pair.pet_y, mask_background(raw, pair.mri, pair.pet_y))
     if method == "model":
         assert body["metrics"] != all_metrics(pair.mri, pair.pet_y, raw)
+
+
+def coloured_head_pair():
+    """MRI and a colour PET whose background is the colour map's dark blue (Y <= 10, strong Cb)."""
+    mri, _, r = head_pair()
+    pet = np.zeros((SIZE, SIZE, 3), np.uint8)
+    pet[r >= 80] = (90, 0, 0)  # BGR dark blue: Y ~ 10, so it counts as background
+    pet[r < 60] = (0, 80, 255)  # bright orange uptake inside the head
+    return mri, pet
+
+
+def test_neutralise_chroma_only_touches_masked_cr_cb():
+    mri, pet = coloured_head_pair()
+    ycrcb = cv2.cvtColor(pet, cv2.COLOR_BGR2YCrCb)
+    before = ycrcb.copy()
+    mask = background_mask(mri, ycrcb[..., 0])
+    out = neutralise_chroma(ycrcb, mask)
+    assert np.array_equal(ycrcb, before)  # input not mutated
+    assert (out[mask, 1:] == NEUTRAL_CHROMA).all()
+    assert np.array_equal(out[..., 0], ycrcb[..., 0])
+    assert np.array_equal(out[~mask], ycrcb[~mask])
+
+
+def test_masked_pixels_recombine_to_exact_black():
+    mri, pet = coloured_head_pair()
+    ycrcb = cv2.cvtColor(pet, cv2.COLOR_BGR2YCrCb)
+    pet_y = ycrcb[..., 0]
+    mask = background_mask(mri, pet_y)
+    fused_y = mask_background(np.full_like(mri, GREY), mri, pet_y)
+    assert mask.any()
+    # Luminance alone isn't enough: the PET's blue chroma survives recombination.
+    assert recombine(fused_y, ycrcb)[mask].max() > 0
+    img = recombine(fused_y, neutralise_chroma(ycrcb, mask))
+    assert (img[mask] == 0).all()
+
+
+@pytest.mark.parametrize("method", ["model", "average"])
+def test_fuse_endpoint_background_is_exact_black_with_a_coloured_pet(method):
+    mri, pet = coloured_head_pair()
+    with TestClient(create_app(GreyFuser)) as c:
+        r = c.post(
+            "/fuse",
+            files={"mri": ("m.png", png_bytes(mri), "image/png"), "pet": ("p.png", png_bytes(pet), "image/png")},
+            data={"method": method},
+        )
+    assert r.status_code == 200, r.text
+    img = cv2.imdecode(np.frombuffer(base64.b64decode(r.json()["fusedImageBase64"]), np.uint8), cv2.IMREAD_COLOR)
+    pair = prepare_pair(decode_image(png_bytes(mri), "mri", grayscale=True),
+                        decode_image(png_bytes(pet), "pet", grayscale=False))
+    mask = background_mask(pair.mri, pair.pet_y)
+    assert mask.mean() > 0.5
+    assert (img[mask] == 0).all()  # exactly (0, 0, 0)
+    assert (img[~mask].max(axis=1) > 0).all()  # the head keeps its colour

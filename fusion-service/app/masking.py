@@ -2,7 +2,8 @@
 
 SwinFusion leaves the background dark grey instead of black. The mask sets the fused luminance to
 0 wherever BOTH sources are near black, the same way for every method, after fusion and before
-colour is recombined (eval/fusion_eval/REPORT.md). Only the fused image is masked; the sources are
+colour is recombined (eval/fusion_eval/REPORT.md). The service also sets the PET's Cr/Cb to neutral
+(128) there, so those pixels recombine to pure black instead of keeping the PET colour map's dark blue. Only the fused image is masked; the sources are
 left as they are. The live service always uses BACKGROUND_THRESHOLD; the evaluation also scores
 the unmasked output and the sensitivity thresholds.
 """
@@ -43,3 +44,15 @@ def mask_background(
 ) -> np.ndarray:
     """The service's post-processing step: fused_y with the shared background set to 0."""
     return apply_mask(fused_y, background_mask(mri, pet_y, threshold))
+
+
+NEUTRAL_CHROMA = 128  # Cr = Cb = 128: no colour; with Y = 0 this is BGR (0, 0, 0)
+
+
+def neutralise_chroma(ycrcb: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """A copy of a YCrCb image with Cr and Cb set to neutral where mask is True (Y is kept)."""
+    if ycrcb.ndim != 3 or ycrcb.shape[2] != 3 or ycrcb.shape[:2] != mask.shape:
+        raise ValueError(f"shape mismatch: {ycrcb.shape} vs {mask.shape}")
+    out = ycrcb.copy()
+    out[mask, 1:] = NEUTRAL_CHROMA
+    return out

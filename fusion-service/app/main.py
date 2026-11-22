@@ -4,8 +4,8 @@ GET  /health -> { ok, model, device }
 POST /fuse   -> multipart mri, pet, method=model|average
              -> { fusedImageBase64, metrics: {entropy, ssim, mutualInformation, qabf}, method, model, ms }
 
-The fused luminance is background-masked (app/masking.py) before colour is recombined and the
-metrics are computed, so the metrics describe the image the doctor sees.
+The fused luminance is background-masked (app/masking.py), and the masked pixels get neutral colour,
+before colour is recombined and the metrics are computed, so the metrics describe the image the doctor sees.
 The SwinFusion model is loaded once at startup and kept in memory. FUSION_MODEL=off skips
 loading it (tests and the fast e2e use method=average); method=model then returns 503.
 Errors use the server's shape: { error: { code, message } }.
@@ -28,7 +28,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .fusers import AVERAGE_NAME, MODEL_NAME, SwinFusionFuser, average_fuse, pick_device
-from .masking import mask_background
+from .masking import apply_mask, background_mask, neutralise_chroma
 from .metrics import all_metrics
 from .preprocess import MAX_BYTES, ImageError, decode_image, encode_png, prepare_pair, recombine
 
@@ -162,9 +162,11 @@ def create_app(fuser_factory: Callable[[], Fuser | None] = _default_factory) -> 
             t0 = time.perf_counter()
             pair = prepare_pair(mri, pet)
             raw_y = fuser.fuse(pair.mri, pair.pet_y) if method == "model" else average_fuse(pair.mri, pair.pet_y)
-            # Background outside the head -> black, for every method; metrics use the masked image.
-            fused_y = mask_background(raw_y, pair.mri, pair.pet_y)
-            fused = recombine(fused_y, pair.pet_ycrcb)
+            # Background outside the head -> pure black, for every method: Y = 0 and neutral
+            # colour. Metrics use the masked luminance (the image the doctor sees).
+            mask = background_mask(pair.mri, pair.pet_y)
+            fused_y = apply_mask(raw_y, mask)
+            fused = recombine(fused_y, neutralise_chroma(pair.pet_ycrcb, mask))
             png = encode_png(fused)
             ms = (time.perf_counter() - t0) * 1000
             return png, all_metrics(pair.mri, pair.pet_y, fused_y), ms
