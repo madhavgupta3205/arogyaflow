@@ -22,7 +22,7 @@ describe('buildSummaryInput — which visits (§8A.4)', () => {
     expect(b.input.visits).toHaveLength(1);
   });
 
-  it('excludes NO_SHOW and NOT_SEEN_DAY_END; keeps EXPIRED (approved Q1), EMERGENCY, REFERRED', () => {
+  it('excludes NEW-lane NO_SHOW and NOT_SEEN_DAY_END; keeps EXPIRED (approved Q1), EMERGENCY, REFERRED', () => {
     const keep = [
       visit({ outcome: 'EXPIRED' }),
       visit({ outcome: 'EMERGENCY' }),
@@ -34,7 +34,20 @@ describe('buildSummaryInput — which visits (§8A.4)', () => {
     expect(new Set(b.includedVisitIds)).toEqual(new Set(keep.map((v) => v._id.toString())));
   });
 
-  it('excludes visits not seen yet (WAITING, CALLED, IN_CONSULT, MISSED); keeps TESTS_PENDING / REPORTS_READY', () => {
+  it('keeps a REVIEW-lane NO_SHOW: its first consult, tests and fusion still happened', () => {
+    const v = visit({ lane: 'REVIEW', outcome: 'NO_SHOW', deptCode: 'N', fusionStatus: 'READY' });
+    const b = build([v], [order(v)]);
+    expect(b.firstVisit).toBe(false);
+    expect(b.input.visits).toHaveLength(1);
+    expect(b.input.visits[0]).toMatchObject({
+      lane: 'REVIEW',
+      outcome: 'NO_SHOW',
+      fusionStatus: 'READY',
+    });
+    expect(b.input.visits[0]!.tests).toHaveLength(1);
+  });
+
+  it('excludes NEW-lane visits not seen yet (WAITING, CALLED, IN_CONSULT, MISSED); keeps TESTS_PENDING / REPORTS_READY', () => {
     const notSeen = (['WAITING', 'CALLED', 'IN_CONSULT', 'MISSED'] as const).map((status) =>
       visit({ status, outcome: null }),
     );
@@ -45,22 +58,79 @@ describe('buildSummaryInput — which visits (§8A.4)', () => {
     expect(new Set(b.includedVisitIds)).toEqual(new Set(open.map((v) => v._id.toString())));
   });
 
+  it('keeps REVIEW-lane visits in WAITING, CALLED, IN_CONSULT and MISSED (first consult done)', () => {
+    const reviews = (['WAITING', 'CALLED', 'IN_CONSULT', 'MISSED'] as const).map((status) =>
+      visit({ lane: 'REVIEW', status, outcome: null }),
+    );
+    const b = build(reviews);
+    expect(new Set(b.includedVisitIds)).toEqual(new Set(reviews.map((v) => v._id.toString())));
+  });
+
+  it('a patient waiting for a Neurology review, seen in Medicine meanwhile, gets that visit (not "First visit")', () => {
+    const neuro = visit({
+      deptCode: 'N',
+      lane: 'REVIEW',
+      status: 'WAITING',
+      outcome: null,
+      arrivalAt: daysAgo(0, '09:00'),
+      consult: {
+        chiefComplaint: 'Seizure',
+        notes: 'MRI + PET ordered',
+        advice: 'Tab. Levetiracetam 500 mg BD',
+      },
+      fusionStatus: 'READY',
+    });
+    const src = source([neuro], [order(neuro, { testKey: 'CT' })]);
+    src.current.deptCode = 'M';
+    const b = buildSummaryInput(src, SETTINGS, NOW);
+    expect(b.firstVisit).toBe(false);
+    expect(b.input.visits).toHaveLength(1);
+    expect(b.input.visits[0]).toMatchObject({
+      dept: 'N',
+      lane: 'REVIEW',
+      status: 'WAITING',
+      notes: 'MRI + PET ordered',
+      fusionStatus: 'READY',
+    });
+    expect(b.input.visits[0]!.tests.map((t) => t.testKey)).toEqual(['CT']);
+  });
+
   it('only a no-show before → still firstVisit (nothing clinical happened)', () => {
     expect(build([visit({ outcome: 'NO_SHOW' })]).firstVisit).toBe(true);
   });
 
-  it('summaryLookbackDays: older visits are left out and not counted as omitted', () => {
+  it('summaryLookbackDays: older visits are left out and counted as omitted (E35)', () => {
     const recent = visit({ arrivalAt: daysAgo(364) });
     const old = visit({ arrivalAt: daysAgo(366) });
     const b = build([recent, old]);
     expect(b.includedVisitIds).toEqual([recent._id.toString()]);
-    expect(b.omitted).toBe(0);
+    expect(b.omitted).toBe(1);
     const wide = buildSummaryInput(
       source([recent, old]),
       { ...SETTINGS, summaryLookbackDays: 400 },
       NOW,
     );
     expect(wide.includedVisitIds).toHaveLength(2);
+    expect(wide.omitted).toBe(0);
+  });
+
+  it('E30/E35: only visits older than the lookback → not "First visit"; all counted as omitted', () => {
+    const old = [visit({ arrivalAt: daysAgo(400) }), visit({ arrivalAt: daysAgo(500) })];
+    const b = build([...old, visit({ arrivalAt: daysAgo(600), outcome: 'NO_SHOW' })]);
+    expect(b.firstVisit).toBe(false);
+    expect(b.input.visits).toEqual([]);
+    expect(b.omitted).toBe(2);
+  });
+
+  it('omitted adds the lookback and summaryMaxVisits cuts', () => {
+    const recent = Array.from({ length: 4 }, (_, i) => visit({ arrivalAt: daysAgo(i + 1) }));
+    const b = buildSummaryInput(
+      source([...recent, visit({ arrivalAt: daysAgo(700) })]),
+      { ...SETTINGS, summaryMaxVisits: 3 },
+      NOW,
+    );
+    expect(b.input.visits).toHaveLength(3);
+    expect(b.omitted).toBe(2);
   });
 
   it('summaryMaxVisits: keeps the newest N, counts the rest as omitted', () => {

@@ -10,13 +10,17 @@ import type {
 } from '@/api/types';
 import { formatDate } from './format';
 
-export type CaseHistoryState = 'loading' | 'error' | 'firstVisit' | 'ready';
+/** `olderOnly`: previous visits exist, but all are past `summaryLookbackDays` (E30, E35). */
+export type CaseHistoryState = 'loading' | 'error' | 'firstVisit' | 'olderOnly' | 'ready';
 
 export function caseHistoryState(q: {
   data?: CaseHistoryResponse | undefined;
   isError: boolean;
 }): CaseHistoryState {
-  if (q.data) return q.data.firstVisit || !q.data.facts ? 'firstVisit' : 'ready';
+  if (q.data) {
+    if (q.data.firstVisit || !q.data.facts) return 'firstVisit';
+    return q.data.facts.counts.visits === 0 ? 'olderOnly' : 'ready';
+  }
   return q.isError ? 'error' : 'loading';
 }
 

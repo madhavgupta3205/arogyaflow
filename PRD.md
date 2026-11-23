@@ -477,30 +477,33 @@ Keyword + rules < 50 ms. LLM typical ≤ 3 s; hard timeout 6 s, then fallback. A
 
 > Moved **into scope** from §27 (it was "LLM patient case summary" in future work). It restores the *Patient Case Summarization* feature pitched in the mid-sem report. This section is self-contained: every addition it needs in other sections (data model, API, config, edge cases, acceptance criteria) is listed here in §8A.12 rather than edited into those sections.
 
+> **v0.1 scope (approved 2026-11-23):** v0.1 ships only the **structured, code-built case history** ("Case history (from records)": counts, open items, visit timeline, tests history, "not recorded", each line with a visit chip). **The AI summary is Phase 2** (§27): everything below marked *(Phase 2)* is not built in v0.1. In v0.1 the card makes no LLM call, is rebuilt from the records on every request, and is not labelled AI.
+
 ### 8A.1 Purpose
 When a returning patient sits down, the doctor has 3–5 minutes and a list of past visits to click through. On request, AROGYAflow produces a **short, sourced summary of the patient's previous visits** so the doctor can catch up in seconds. It is a reading aid, **not a diagnosis, and not part of the clinical record** unless the doctor chooses to copy it in.
 
 ### 8A.2 Who and where
 - Role: **DOCTOR only** (Doctor View). Staff, technicians and the patient page never see it.
-- Shown on the **Consult screen** (NEW lane) and the **Review screen** (REVIEW lane), as a collapsible **"Case history summary"** card directly above the existing History list (§11.3). The History list stays unchanged and remains the source of truth.
+- Shown on the **Consult screen** (NEW lane) and the **Review screen** (REVIEW lane), as a collapsible **"Case history summary"** card (v0.1 title: **"Case history (from records)"**) directly above the existing History list (§11.3). The History list stays unchanged and remains the source of truth.
 
 ### 8A.3 When it runs
 | Situation | Behaviour |
 |---|---|
 | Patient has **no previous visits** (first visit) | No LLM call. Card shows "First visit — no previous records." |
-| Patient has previous visits, doctor clicks **Summarise history** | Generate (≤ 25 s), then display. |
-| Summary already exists for this visit and inputs unchanged | Shown instantly from cache. |
-| Inputs changed since generation (e.g. a new test result note, a referral visit completed) | Shown with amber badge "Out of date" + **Regenerate** button. |
-| **Prefetch** (config `summaryPrefetchOnCall`, default **on**) | When a patient with history is CALLED, the server generates the summary in the background so it's usually ready by *Start consult*. |
+| Patient has previous visits (**v0.1**) | The code-built card (§8A.5 code rows) is built on every request, so it is never out of date; it refetches on `visit:changed` / `tests:changed`. |
+| *(Phase 2)* Patient has previous visits, doctor clicks **Summarise history** | Generate (≤ 25 s), then display. |
+| *(Phase 2)* Summary already exists for this visit and inputs unchanged | Shown instantly from cache. |
+| *(Phase 2)* Inputs changed since generation (e.g. a new test result note, a referral visit completed) | Shown with amber badge "Out of date" + **Regenerate** button. |
+| *(Phase 2)* **Prefetch** (config `summaryPrefetchOnCall`, default **on**) | When a patient with history is CALLED, the server generates the summary in the background so it's usually ready by *Start consult*. |
 
 ### 8A.4 Input (what the LLM is given)
 Built by code from MongoDB, never from free browsing:
 - **Patient:** age, gender (no name or phone sent to the LLM).
-- **Previous visits** of this patient, all departments, newest first: last **10 visits** within **365 days** (config), excluding the current visit and excluding visits with outcome `NO_SHOW` / `EXPIRED` / `NOT_SEEN_DAY_END` (nothing clinical happened). For each visit:
+- **Previous visits** of this patient, all departments, newest first: last **10 visits** within **365 days** (config), excluding the current visit and excluding NEW-lane visits where nothing clinical happened: outcome `NO_SHOW` / `NOT_SEEN_DAY_END`, or not seen yet (`WAITING` / `CALLED` / `IN_CONSULT` / `MISSED`). **Included:** `EXPIRED` visits (a real consult with tests; "review expired" is an open item) and **every REVIEW-lane visit**, whatever its status, including a review `NO_SHOW` (it keeps its first consult's notes, tests and fusion). Visits past the lookback or the 10-visit limit are counted as "N older visits not included" (E35); "First visit" means no includable previous visit of any age (E30). For each visit:
   `visitRef` (short ID like `V1`, `V2`…), date, department, doctor display name, lane, final band, triage symptoms + `summaryEn`, chief complaint, clinical notes, advice, review notes/advice, tests ordered (test name, status, technician `resultNote`, file **names** only), fusion status, referral from/to, outcome.
 - **Current visit:** today's triage symptoms, band and `summaryEn` (so the summary can say "similar complaint seen before").
 - **Not included:** contents of uploaded PDFs/images. The LLM cannot read lab reports (results are file uploads, §9.5); it only sees what doctors and technicians **typed**. The card states this (see §8A.7).
-- Long text fields truncated to 600 characters each; total prompt capped (~6,000 tokens). If the cap is hit, oldest visits are dropped first and the card says "Older visits not included."
+- Long text fields truncated to 600 characters each; *(Phase 2)* total prompt capped (~6,000 tokens). If the cap is hit, oldest visits are dropped first and the card says "Older visits not included."
 
 ### 8A.5 Hybrid design: code builds the facts, the LLM only writes prose
 To keep hallucination low, everything countable is computed **deterministically in code** and never by the LLM:
@@ -511,12 +514,14 @@ To keep hallucination low, everything countable is computed **deterministically 
 | Tests history table (test · date · status · result note) | Code |
 | **Open items**: tests still pending, review expired without being seen, referral not yet completed, previous red-flag/emergency redirects | Code |
 | Counts (e.g. "4 visits in 6 months, 2 in Neurology") | Code |
-| **Overview** (≤ 60 words) | LLM |
-| **Key points** (≤ 6 bullets), each citing source visits | LLM |
-| **Recurring issues** (symptoms/complaints seen in ≥ 2 visits) | LLM, checked by code (§8A.6) |
-| **Advice previously given** (medicines/instructions as written by doctors) | LLM, quoting the records |
+| "Not recorded" (empty chief complaint / notes / advice of a consulted visit, completed test without a result note) | Code (v0.1) |
+| *(Phase 2)* **Overview** (≤ 60 words) | LLM |
+| *(Phase 2)* **Key points** (≤ 6 bullets), each citing source visits | LLM |
+| *(Phase 2)* **Recurring issues** (symptoms/complaints seen in ≥ 2 visits) | LLM, checked by code (§8A.6) |
+| *(Phase 2)* **Advice previously given** (medicines/instructions as written by doctors) | LLM, quoting the records |
 
-### 8A.6 LLM contract and guardrails
+### 8A.6 LLM contract and guardrails *(Phase 2)*
+Not built in v0.1: the prompt, output schema, validation and citation check, timeout and queue below are Phase 2.
 - Same Ollama endpoint and **same model as triage** (`llmModel`), so only one model is loaded in the Mac's memory. Options: `temperature: 0`, JSON-schema `format`, `keep_alive: 30m`.
 - System prompt rules: "Summarise only what is written in the records. Do not diagnose, do not suggest treatment, do not infer causes. If information is missing, say it is not recorded. Cite the `visitRef` for every statement. Keep medicine names and doses exactly as written. Write in English; if a note is in Hindi, translate faithfully."
 - Output schema:
@@ -554,15 +559,18 @@ To keep hallucination low, everything countable is computed **deterministically 
 │ [Regenerate] [Copy to notes] [👍 Helpful] [👎 Not helpful]           │
 └──────────────────────────────────────────────────────────────────────┘
 ```
+- **v0.1** shows only the code-built parts: counts, "N older visits not included", open items, the Visits timeline, Tests history, "Not recorded" and the source note, with no AI tag. Overview, key points, advice, Regenerate, Copy to notes and feedback are Phase 2.
 - Every `[V2 ↗]` chip scrolls to and expands that visit in the History list, so any statement can be verified in one click.
-- **Copy to notes** appends the overview + key points (with dates instead of `V` refs) to *Clinical notes*; this is the only way summary text enters the record, and it's the doctor's choice.
-- **Helpful / Not helpful** (optional reason text) is stored for evaluation (§8A.11).
-- States: *Generating…* (spinner, with "Basic history shown below meanwhile"), *Ready*, *Out of date*, *AI unavailable* (fallback).
+- *(Phase 2)* **Copy to notes** appends the overview + key points (with dates instead of `V` refs) to *Clinical notes*; this is the only way summary text enters the record, and it's the doctor's choice.
+- *(Phase 2)* **Helpful / Not helpful** (optional reason text) is stored for evaluation (§8A.11).
+- States (v0.1): *Loading*, *Ready*, *First visit*, *Error* (with Retry; History below still works). *(Phase 2)* *Generating…* (spinner, with "Basic history shown below meanwhile"), *Out of date*, *AI unavailable* (fallback).
 
 ### 8A.8 Fallback (AI unavailable)
+In v0.1 the structured card is the only mode, so this fallback is what always shows (without the "AI summary unavailable" note).
 If Ollama is down, times out, returns invalid JSON or fails the citation check: the card shows only the **code-built parts** (counts, timeline, tests history, open items) with the note "AI summary unavailable — showing structured history." The doctor's workflow is never blocked.
 
-### 8A.9 Storage and caching
+### 8A.9 Storage and caching *(Phase 2)*
+v0.1 stores nothing: the card is computed on every request. The `CaseSummary` model exists but is unused until Phase 2.
 - One `CaseSummary` per (current visit), regenerated in place.
 - `inputHash` = SHA-256 of the exact input JSON (§8A.4). On read, the server recomputes the hash; if different → `stale: true` ("Out of date").
 - Kept after the visit completes (for evaluation), never shown to non-doctors, deleted with `isSimulated` data on demo reset.
@@ -571,7 +579,7 @@ If Ollama is down, times out, returns invalid JSON or fails the citation check: 
 - Seed **3 "story" patients** with 4–6 rich past visits each (typed notes, advice with medicine names, tests with technician result notes, one referral, one expired review, one pending test) so the summary has something meaningful to say. One story patient is the Neurology MRI + PET patient from §6.4, connecting both AI components in the demo.
 - Demo-mode bot doctors (§19) write short templated notes/advice when completing simulated consults, so simulated returning patients also have history.
 
-### 8A.11 Evaluation (adds to §25)
+### 8A.11 Evaluation (adds to §25) *(Phase 2)*
 - **10 seeded/written patient histories.** For each generated summary, a reviewer (the developer, and the validating doctor if available) checks every statement against the records and counts:
   - **Faithfulness** = statements fully supported by the cited visit ÷ total statements (target **≥ 95%**)
   - **Unsupported statements** (hallucinations) that passed validation (target **0** for medicine/dose statements)
@@ -583,18 +591,18 @@ If Ollama is down, times out, returns invalid JSON or fails the citation check: 
 | Section | Addition |
 |---|---|
 | §11.3 Doctor View | "Case history summary" card above History on Consult and Review screens, per §8A.7 |
-| §15 Real-time | Event `summary:changed` → room `doctor:{doctorId}`, payload `{ visitId, status }`; client refetches the card |
-| §16 Data model | `CaseSummary { _id, visitId, patientId, doctorId, status: 'GENERATING'\|'READY'\|'FAILED', inputHash, includedVisitIds[], refMap: { V1: visitId, … }, facts: { counts, timeline[], tests[], openItems[] }, llm?: { overview, keyPoints[], recurringIssues[], advice[], notRecorded[] }, droppedItems: number, model, ms, feedback?: { helpful: boolean, reason?, at }, isSimulated, createdAt, updatedAt }` — index `(visitId)` unique |
-| §16 AuditLog | New action values `SUMMARY_GENERATED`, `SUMMARY_COPIED_TO_NOTES` |
-| §17 API | `GET /visits/:id/summary` (DOCTOR) → `{ summary \| null, stale, firstVisit }` · `POST /visits/:id/summary` (DOCTOR) → start/regenerate; returns `{ status }` · `POST /visits/:id/summary/feedback` (DOCTOR) → `{ helpful, reason? }` |
-| §18 Config | `summaryEnabled: true` · `summaryPrefetchOnCall: true` · `summaryMaxVisits: 10` · `summaryLookbackDays: 365` · `summaryTimeoutMs: 25000` · `summaryMaxConcurrent: 1` · `summaryFieldCharLimit: 600` |
-| §21 Edge cases | **E30** first visit → no LLM call · **E31** LLM down/invalid/failed citation check → structured fallback · **E32** new data after generation → "Out of date" · **E33** history in Hindi → translated faithfully, medicine names kept as written · **E34** referral chain → linked visits shown as one timeline · **E35** very long history → oldest dropped, "Older visits not included" · **E36** summary requested while queue of 5 is full → immediate structured fallback |
-| §22 Non-functional | Summary generation ≤ 15 s typical, 25 s cap; never delays triage (separate Ollama slot) |
-| §23 Repo | `server/src/services/summary/` → `buildInput.ts`, `facts.ts`, `prompt.ts`, `validate.ts`, `summary.service.ts` (+ unit tests for facts and citation validation) |
-| §25 Evaluation | §8A.11 |
-| §26 Build plan | Week 3 (16–22 Nov): facts builder + fallback card first, then LLM + validation; Week 4: evaluation with the 10 histories |
-| §29 Risks | *Hallucinated medicine/dose* → code citation + dose check, "verify" label, refs on every line · *Small model writes poor summaries* → code builds facts, LLM writes only short prose; fallback · *Mac slowed by summaries during demo* → prefetch on call, concurrency 1, separate slot for triage |
-| §30 Acceptance | **AC28** first-visit patient shows "First visit" with no LLM call · **AC29** every displayed AI statement has ≥ 1 working source link · **AC30** items citing unknown visits are dropped (unit test) · **AC31** with Ollama stopped the card shows the structured fallback and the consult continues · **AC32** adding a result note to a past test makes the summary "Out of date" · **AC33** triage response time is unchanged (≤ 3 s typical) while a summary is generating · **AC34** "Copy to notes" is the only path by which summary text enters clinical notes |
+| §15 Real-time | *(Phase 2)* Event `summary:changed` → room `doctor:{doctorId}`, payload `{ visitId, status }`; client refetches the card |
+| §16 Data model | *(Phase 2; model exists, unused in v0.1)* `CaseSummary { _id, visitId, patientId, doctorId, status: 'GENERATING'\|'READY'\|'FAILED', inputHash, includedVisitIds[], refMap: { V1: visitId, … }, facts: { counts, timeline[], tests[], openItems[] }, llm?: { overview, keyPoints[], recurringIssues[], advice[], notRecorded[] }, droppedItems: number, model, ms, feedback?: { helpful: boolean, reason?, at }, isSimulated, createdAt, updatedAt }` — index `(visitId)` unique |
+| §16 AuditLog | *(Phase 2; values exist, unused in v0.1)* New action values `SUMMARY_GENERATED`, `SUMMARY_COPIED_TO_NOTES` |
+| §17 API | `GET /visits/:id/summary` (DOCTOR) → `{ firstVisit, facts \| null, summary \| null, stale }`. **v0.1 differences:** (1) the response adds **`facts`** (the §8A.5 code-built parts: `counts` incl. `omitted`, `timeline[]`, `tests[]`, `openItems[]`, `notRecorded[]`; null on a first visit), and `summary` is always `null`, `stale` always `false`; (2) new §4.2 permission key **`caseSummary`** `{ DOCTOR: 'all' }` (any doctor, like History; STAFF/TECHNICIAN 403). *(Phase 2)* `POST /visits/:id/summary` (DOCTOR) → start/regenerate; returns `{ status }` · `POST /visits/:id/summary/feedback` (DOCTOR) → `{ helpful, reason? }` |
+| §18 Config | Used in v0.1: `summaryMaxVisits: 10` · `summaryLookbackDays: 365` · `summaryFieldCharLimit: 600`. *(Phase 2; in Settings, unused)* `summaryEnabled: true` · `summaryPrefetchOnCall: true` · `summaryTimeoutMs: 25000` · `summaryMaxConcurrent: 1` |
+| §21 Edge cases | **E30** first visit (no includable previous visit of any age) → "First visit", no LLM call · **E33** history in Hindi → shown as written (v0.1); *(Phase 2)* translated faithfully, medicine names kept as written · **E34** referral chain → linked visits shown as one timeline · **E35** very long or old history → visits past `summaryMaxVisits` or `summaryLookbackDays` dropped, "N older visits not included" · *(Phase 2)* **E31** LLM down/invalid/failed citation check → structured fallback · **E32** new data after generation → "Out of date" · **E36** summary requested while queue of 5 is full → immediate structured fallback |
+| §22 Non-functional | *(Phase 2)* Summary generation ≤ 15 s typical, 25 s cap; never delays triage (separate Ollama slot) |
+| §23 Repo | `server/src/services/summary/` → `buildInput.ts`, `seen.ts`, `facts.ts`, `summary.service.ts` (+ unit tests for input and facts); *(Phase 2)* `prompt.ts`, `validate.ts` (+ citation validation tests) |
+| §25 Evaluation | *(Phase 2)* §8A.11 |
+| §26 Build plan | Week 3–4: facts builder + structured card (v0.1). *(Phase 2)* LLM + validation, evaluation with the 10 histories |
+| §29 Risks | *(Phase 2)* *Hallucinated medicine/dose* → code citation + dose check, "verify" label, refs on every line · *Small model writes poor summaries* → code builds facts, LLM writes only short prose; fallback · *Mac slowed by summaries during demo* → prefetch on call, concurrency 1, separate slot for triage |
+| §30 Acceptance (v0.1) | **AC28** a first-visit patient (no includable previous visit of any age) shows "First visit — no previous records." · **AC29** every line on the card (open items, timeline, tests, not recorded) has ≥ 1 visit chip, and each chip expands, scrolls to and focuses that visit in History · **AC30** visits past `summaryMaxVisits` or `summaryLookbackDays` are left out and shown as "N older visits not included"; a patient whose only visits are older does not see "First visit" (unit test) · **AC31** the card never blocks the consult: while it loads or if it fails (error + Retry), History and every consult action keep working · **AC32** NEW-lane `NO_SHOW` / `NOT_SEEN_DAY_END` / not-yet-seen visits are left out; `EXPIRED` and all REVIEW-lane visits (incl. a review `NO_SHOW` or one still waiting) are included; a referral counts as done once its target was seen (unit tests) · **AC33** the card is rebuilt from the records on every request and refetches on `visit:changed` / `tests:changed`, so a new result note shows without a reload · **AC34** DOCTOR only (STAFF/TECHNICIAN 403); no patient name or phone in the input; nothing from the card is written into clinical notes. *(Phase 2 ACs: every AI statement has a source link; items citing unknown visits dropped; Ollama stopped → structured fallback; "Out of date"; triage unaffected while generating; Copy to notes is the only path into notes.)* |
 
 ### 8A.13 Out of scope for this feature
 Reading text from uploaded PDFs/images (OCR) · summarising across hospitals or from ABHA records · patient-facing summaries · AI-suggested diagnoses or treatments · automatic writing into the clinical record.
@@ -1224,7 +1232,7 @@ arogyaflow/
 
 ## 27. Out of scope / future work (to present as Phase 2)
 
-Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day rosters · senior/junior escalation ("Escalate to consultant") · multi-scan fusion · SMS/WhatsApp/email notifications · billing and pharmacy · admin panel · privacy, consent and DPDP compliance · emergency department module · paediatrics department · DICOM support and PACS/HIS integration · multi-hospital deployment · cloud hosting · regulatory approval and clinical trials · continuous model improvement.
+Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day rosters · senior/junior escalation ("Escalate to consultant") · multi-scan fusion · SMS/WhatsApp/email notifications · billing and pharmacy · admin panel · privacy, consent and DPDP compliance · emergency department module · paediatrics department · DICOM support and PACS/HIS integration · multi-hospital deployment · cloud hosting · regulatory approval and clinical trials · continuous model improvement · **LLM case summary (AI prose)**: overview, key points, recurring issues and advice written by the local LLM on top of the v0.1 code-built case history, with citation/dose checks, caching and "Out of date", prefetch, Copy to notes, feedback and the §8A.11 evaluation (PRD §8A, Phase 2).
 
 ---
 

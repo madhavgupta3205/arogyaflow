@@ -68,6 +68,7 @@ export interface RefLink {
   ref: string | null;
   visitId: string;
   dept: DeptCode;
+  lane: Lane;
   status: VisitStatus;
   outcome: VisitOutcome | null;
   /** The other end is the visit being seen now. */

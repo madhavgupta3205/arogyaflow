@@ -31,6 +31,11 @@ describe('counts', () => {
     });
   });
 
+  it('omitted counts visits older than the lookback too', () => {
+    const f = facts([visit({ arrivalAt: daysAgo(5) }), visit({ arrivalAt: daysAgo(400) })]).facts;
+    expect(f.counts).toMatchObject({ visits: 1, omitted: 1 });
+  });
+
   it('omitted comes from the summaryMaxVisits limit', () => {
     const vs = Array.from({ length: 12 }, (_, i) => visit({ arrivalAt: daysAgo(i + 1) }));
     expect(facts(vs).facts.counts.omitted).toBe(2);
@@ -143,35 +148,53 @@ describe('open items', () => {
     ]);
   });
 
-  it('a referral not yet completed (target no-show, still waiting, or missing); a seen one is not open', () => {
+  it('a referral not yet completed (target no-show, day-end, still waiting or missed)', () => {
     const noShow = visit({ outcome: 'NO_SHOW', deptCode: 'N', arrivalAt: daysAgo(50) });
     const r1 = visit({
       outcome: 'REFERRED',
       arrivalAt: daysAgo(50),
       referredToVisitId: noShow._id,
     });
-    const pending = visit({
-      status: 'REPORTS_READY',
-      outcome: null,
-      deptCode: 'O',
-      arrivalAt: daysAgo(20),
-    });
+    const dayEnd = visit({ outcome: 'NOT_SEEN_DAY_END', deptCode: 'O', arrivalAt: daysAgo(40) });
     const r2 = visit({
       outcome: 'REFERRED',
-      arrivalAt: daysAgo(20),
-      referredToVisitId: pending._id,
+      arrivalAt: daysAgo(40),
+      referredToVisitId: dayEnd._id,
     });
-    const seen = visit({ outcome: 'TREATED', deptCode: 'N', arrivalAt: daysAgo(10) });
-    const r3 = visit({ outcome: 'REFERRED', arrivalAt: daysAgo(10), referredToVisitId: seen._id });
-    const items = facts([noShow, r1, pending, r2, seen, r3]).facts.openItems.filter(
+    const missed = visit({ status: 'MISSED', outcome: null, deptCode: 'O', arrivalAt: daysAgo(1) });
+    const r3 = visit({ outcome: 'REFERRED', arrivalAt: daysAgo(1), referredToVisitId: missed._id });
+    const items = facts([noShow, r1, dayEnd, r2, missed, r3]).facts.openItems.filter(
       (i) => i.kind === 'REFERRAL_NOT_COMPLETED',
     );
     expect(
       items.map((i) => [i.visitId, i.kind === 'REFERRAL_NOT_COMPLETED' && i.targetDept]),
     ).toEqual([
+      [r3._id.toString(), 'O'],
       [r2._id.toString(), 'O'],
       [r1._id.toString(), 'N'],
     ]);
+  });
+
+  it('a referral is done once the target was seen: TESTS_PENDING, REPORTS_READY, EXPIRED, TREATED, a review waiting', () => {
+    const targets = [
+      visit({ status: 'TESTS_PENDING', outcome: null, deptCode: 'N', arrivalAt: daysAgo(30) }),
+      visit({ status: 'REPORTS_READY', outcome: null, deptCode: 'N', arrivalAt: daysAgo(25) }),
+      visit({ outcome: 'EXPIRED', deptCode: 'N', arrivalAt: daysAgo(20) }),
+      visit({ outcome: 'TREATED', deptCode: 'N', arrivalAt: daysAgo(15) }),
+      visit({
+        lane: 'REVIEW',
+        status: 'WAITING',
+        outcome: null,
+        deptCode: 'N',
+        arrivalAt: daysAgo(10),
+      }),
+      visit({ lane: 'REVIEW', outcome: 'NO_SHOW', deptCode: 'N', arrivalAt: daysAgo(5) }),
+    ];
+    const referrers = targets.map((t) =>
+      visit({ outcome: 'REFERRED', arrivalAt: t.arrivalAt, referredToVisitId: t._id }),
+    );
+    const items = facts([...targets, ...referrers]).facts.openItems;
+    expect(items.filter((i) => i.kind === 'REFERRAL_NOT_COMPLETED')).toEqual([]);
   });
 
   it('earlier red flags: sent to Emergency, or kept in OPD', () => {
@@ -231,5 +254,15 @@ describe('not recorded', () => {
     });
     const er = visit({ outcome: 'EMERGENCY', consult: {} });
     expect(facts([reviewed, er]).facts.notRecorded).toEqual([]);
+  });
+  it('a REVIEW-lane visit still waiting had its first consult, so empty notes are "not recorded"', () => {
+    const v = visit({
+      lane: 'REVIEW',
+      status: 'WAITING',
+      outcome: null,
+      consult: { chiefComplaint: 'Seizure' },
+      arrivalAt: daysAgo(1),
+    });
+    expect(facts([v]).facts.notRecorded.map((n) => n.field)).toEqual(['notes', 'advice']);
   });
 });

@@ -1,6 +1,7 @@
 // PRD §8A.5: everything countable on the case history card, computed by code only.
 // Pure: built from the §8A.4 input, so every fact cites a V-ref of that input.
 import { DEPT_CODES } from '../../models/enums.js';
+import { wasSeen } from './seen.js';
 import type {
   BuiltInput,
   Counts,
@@ -102,9 +103,6 @@ export function buildTests(visits: readonly InputVisit[]): TestFact[] {
     .sort((a, b) => (a.orderedAt < b.orderedAt ? 1 : a.orderedAt > b.orderedAt ? -1 : 0));
 }
 
-/** Outcomes that mean the patient was seen in the referral's target department. */
-const REFERRAL_DONE = new Set(['TREATED', 'REFERRED', 'EXPIRED', 'EMERGENCY']);
-
 /**
  * §8A.5 open items: tests still pending, a review that expired without being seen, a
  * referral not yet completed, and earlier red flags / Emergency redirects. Newest first.
@@ -119,9 +117,8 @@ export function buildOpenItems(visits: readonly InputVisit[]): OpenItem[] {
     if (v.outcome === 'EXPIRED') items.push({ kind: 'REVIEW_EXPIRED', ...base });
     const to = v.referredTo;
     if (to && !to.current) {
-      const done =
-        to.status === 'COMPLETED' && to.outcome !== null && REFERRAL_DONE.has(to.outcome);
-      if (!done) {
+      // Done once the target visit was seen (TESTS_PENDING, REPORTS_READY, EXPIRED … count).
+      if (!wasSeen(to)) {
         items.push({
           kind: 'REFERRAL_NOT_COMPLETED',
           ...base,
@@ -145,6 +142,7 @@ export function buildOpenItems(visits: readonly InputVisit[]): OpenItem[] {
 /** A doctor saw the patient in this visit, so notes and advice are expected. */
 function wasConsulted(v: InputVisit): boolean {
   if (v.outcome === 'EMERGENCY') return false; // sent from the desk, never consulted
+  if (v.lane === 'REVIEW') return true; // its first consult happened (see wasSeen)
   return v.outcome !== null || v.status === 'TESTS_PENDING' || v.status === 'REPORTS_READY';
 }
 

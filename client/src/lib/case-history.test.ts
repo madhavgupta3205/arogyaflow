@@ -30,6 +30,15 @@ describe('caseHistoryState', () => {
       caseHistoryState({ isError: false, data: { ...ready, firstVisit: true, facts: null } }),
     ).toBe('firstVisit');
     expect(caseHistoryState({ isError: false, data: ready })).toBe('ready');
+    // E30/E35: every previous visit is past the lookback → not "First visit".
+    const olderOnly = {
+      ...ready,
+      facts: {
+        ...SAMPLE_CASE_FACTS,
+        counts: { ...SAMPLE_CASE_FACTS.counts, visits: 0, omitted: 2 },
+      },
+    };
+    expect(caseHistoryState({ isError: false, data: olderOnly })).toBe('olderOnly');
     // Data kept from an earlier fetch wins over a failed refetch.
     expect(caseHistoryState({ isError: true, data: ready })).toBe('ready');
   });

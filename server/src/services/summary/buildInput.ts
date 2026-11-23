@@ -7,11 +7,11 @@ import { Types } from 'mongoose';
 import { istDate } from '../../lib/date.js';
 import { HttpError } from '../../lib/errors.js';
 import { Doctor } from '../../models/Doctor.js';
-import type { VisitOutcome, VisitStatus } from '../../models/enums.js';
 import { Patient } from '../../models/Patient.js';
 import { TestOrder } from '../../models/TestOrder.js';
 import { Visit } from '../../models/Visit.js';
 import { TEST_CATALOGUE } from '../../seed/data/testCatalogue.js';
+import { wasSeen } from './seen.js';
 import type {
   BuiltInput,
   InputTest,
@@ -23,26 +23,12 @@ import type {
   SummarySource,
 } from './types.js';
 
+export { EXCLUDED_OUTCOMES, NOT_SEEN_STATUSES, wasSeen } from './seen.js';
+
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
-/**
- * Outcomes with nothing clinical in them (§8A.4). EXPIRED is **not** here: it is a review
- * that expired after a real consult with tests (approved deviation, Prompt 12 Q1).
- */
-export const EXCLUDED_OUTCOMES: readonly VisitOutcome[] = ['NO_SHOW', 'NOT_SEEN_DAY_END'];
-/** Not seen yet, so no notes, advice or tests can exist. */
-export const NOT_SEEN_STATUSES: readonly VisitStatus[] = [
-  'WAITING',
-  'CALLED',
-  'IN_CONSULT',
-  'MISSED',
-];
-
 /** A visit that can appear in the case history (before the lookback and count limits). */
-export function isIncludable(v: SourceVisit): boolean {
-  if (NOT_SEEN_STATUSES.includes(v.status)) return false;
-  return !(v.outcome && EXCLUDED_OUTCOMES.includes(v.outcome));
-}
+export const isIncludable = (v: SourceVisit): boolean => wasSeen(v);
 
 /** Trimmed text cut to `limit` characters (ending in "…" when cut); empty → undefined. */
 export function truncate(s: string | null | undefined, limit: number): string | undefined {
@@ -83,13 +69,16 @@ export function buildSummaryInput(
   const since = now.getTime() - settings.summaryLookbackDays * MS_PER_DAY;
   const currentId = src.current._id.toString();
 
-  const eligible = src.others
+  const includable = src.others
     .filter((v) => v._id.toString() !== currentId)
     .filter(isIncludable)
-    .filter((v) => v.arrivalAt.getTime() >= since)
     .sort(newestFirst);
+  // E30: "First visit" only when there is no includable visit at all, however old.
+  const firstVisit = includable.length === 0;
+  const eligible = includable.filter((v) => v.arrivalAt.getTime() >= since);
   const included = eligible.slice(0, Math.max(0, settings.summaryMaxVisits));
-  const omitted = eligible.length - included.length;
+  // E35: visits past the lookback and past summaryMaxVisits are both "older, not included".
+  const omitted = includable.length - included.length;
 
   // V1 = oldest included visit; the list itself stays newest first.
   const refOf = new Map<string, string>();
@@ -105,6 +94,7 @@ export function buildSummaryInput(
       ref: refOf.get(key) ?? null,
       visitId: key,
       dept: target.deptCode,
+      lane: target.lane,
       status: target.status,
       outcome: target.outcome ?? null,
       current: key === currentId,
@@ -171,7 +161,7 @@ export function buildSummaryInput(
   };
   return {
     input,
-    firstVisit: visits.length === 0,
+    firstVisit,
     refMap: Object.fromEntries(visits.map((v) => [v.ref, v.visitId])),
     includedVisitIds: visits.map((v) => v.visitId),
     omitted,

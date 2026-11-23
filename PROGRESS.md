@@ -216,6 +216,14 @@
     - the error copy now says the visit list below still works
   - **Tests:** 726 server (42 new: `buildInput.test.ts`, `facts.test.ts`, `routes/summary.test.ts` incl. 403 STAFF/TECH, 401, 404, no name/phone, EXPIRED in / NO_SHOW out; permission matrix), 339 client (12 new, `lib/case-history.test.ts`), 33 e2e incl. the new `case-history.spec.ts` (Gurpreet: counts, E34 chain, chips expand + scroll + focus History, loading/error, first visit) and `doctor-view.spec.ts` (card on the review screen), 60 fusion, 771 eval.
 
+- **Prompt 12 review fixes (2026-11-23):**
+  1. REVIEW-lane visits are always included (WAITING/CALLED/IN_CONSULT/MISSED and NO_SHOW keep the first consult's notes, tests and fusion); the not-seen statuses and NO_SHOW/NOT_SEEN_DAY_END exclude NEW-lane visits only. One predicate `wasSeen` (`services/summary/seen.ts`).
+  2. "First visit" is decided before the `summaryLookbackDays` filter; visits past the lookback count in `omitted`. A patient whose only visits are older sees "No recent previous visits. N older visits not included." (new card state `olderOnly`), not "First visit".
+  3. A referral is done once its target was seen (`wasSeen`): TESTS_PENDING, REPORTS_READY, EXPIRED and a waiting review count; NO_SHOW, NOT_SEEN_DAY_END and NEW-lane WAITING/CALLED/IN_CONSULT/MISSED stay open. `RefLink` gained `lane`.
+  4. A REVIEW-lane visit counts as consulted for "not recorded".
+  - **PRD §8A scoped to v0.1:** note at the top of §8A; AI-only parts marked *(Phase 2)*; §8A.4 includes EXPIRED and review-lane visits; AC28–AC34 rewritten for the structured card; the two API differences under the §8A.12 §17 row; "LLM case summary (AI prose)" added to §27.
+  - **Tests:** 734 server (9 new, each checked to fail on the old code), 339 client (olderOnly state), e2e case-history + doctor-view pass.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -400,7 +408,7 @@
     - the LLM takes `buildSummaryInput`'s input and cites its refs
     - the response already has `summary`/`stale`
     - the card has a place for the AI parts above Open items
-  - EXPIRED visits are included (PRD §8A.4 lists them as excluded; they hold a real consult and tests, and §8A.5 needs "review expired" as an open item). "First visit" = no includable previous visit (a patient with only a no-show sees "First visit").
+  - EXPIRED visits are included (PRD §8A.4 lists them as excluded; they hold a real consult and tests, and §8A.5 needs "review expired" as an open item). **REVIEW-lane NO_SHOW visits are included too** (approved 2026-11-23, review fixes): NO_SHOW is excluded only for NEW-lane visits, since a review no-show keeps its earlier consult, tests and fusion. PRD §8A.4 now says both. "First visit" = no includable previous visit (a patient with only a no-show sees "First visit").
   - **§17 addition:** `GET /visits/:id/summary` also returns `facts` (the PRD shape is `{ summary, stale, firstVisit }`). **New permission key** `caseSummary` `{ DOCTOR: 'all' }`.
   - A visit's date is its `arrivalAt`, the same as History. A past REVIEW-lane visit therefore shows its review date, and its tests show the day they were ordered (often the day before).
 
@@ -453,7 +461,7 @@
 - **Overload: the 90-min cap overrides urgency** (Prompt 14 simulation). With 2–3× more patients than doctors can see, everyone in the backlog is capped, and §7.2 puts capped patients ahead of new Urgent ones, so urgent waits match FIFO (2 doctors at 55/70 per hour). Up to ρ 1.05 this never happens. A possible PRD change, not made here: keep URGENT ahead of capped Priority/Routine patients. Needs your decision.
 - The queue simulation leaves out rejoins (§7.4), referrals (§7.6), breaks (§7.8), call specific, walking time and the morning arrival peak; arrivals are synthetic Poisson. Listed in `eval/queue_sim/REPORT.md`.
 
-- **AI case summary is not built (moved to Phase 2, Prompt 12 scope change).** Still open from §8A: the LLM summary, citation and dose checks, cache and "Out of date", prefetch, queue and timeout, AC29–AC34 for AI text, the §8A.11 evaluation, and deleting summaries on demo reset. PRD §8A itself was not edited.
+- **AI case summary is not built (moved to Phase 2, Prompt 12 scope change).** Still open from §8A: the LLM summary, citation and dose checks, cache and "Out of date", prefetch, queue and timeout, the AI ACs, the §8A.11 evaluation, and deleting summaries on demo reset. PRD §8A now marks these *(Phase 2)*. **Phase 2 hooks already in the code, unused in v0.1:** the `CaseSummary` model, the AuditLog actions `SUMMARY_GENERATED` / `SUMMARY_COPIED_TO_NOTES`, and the Settings `summaryEnabled`, `summaryPrefetchOnCall`, `summaryTimeoutMs`, `summaryMaxConcurrent`; the response's `summary`/`stale` fields and `inputHash`.
 - Case history chips only work for visits in the History list (newest 20 of any status). With ≤ `summaryMaxVisits` (10) included visits this only fails if more than 10 newer no-show/day-end visits sit in between; the chip is then disabled.
 
 ## Next step

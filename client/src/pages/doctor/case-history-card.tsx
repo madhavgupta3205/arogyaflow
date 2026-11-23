@@ -63,6 +63,13 @@ export function CaseHistoryCard({
             message={t('doctor.caseHistory.error')}
             onRetry={() => void q.refetch()}
           />
+        ) : state === 'olderOnly' && facts ? (
+          <div className="px-4 py-3 text-table text-muted-foreground" data-testid="case-older-only">
+            <p>{t('doctor.caseHistory.olderOnly')}</p>
+            <p data-testid="case-omitted">
+              {t('doctor.caseHistory.omitted', { count: facts.counts.omitted })}
+            </p>
+          </div>
         ) : state === 'firstVisit' || !facts ? (
           <p className="px-4 py-3 text-table text-muted-foreground" data-testid="case-first-visit">
             {t('doctor.caseHistory.firstVisit')}

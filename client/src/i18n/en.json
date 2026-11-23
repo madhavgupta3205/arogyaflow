@@ -710,6 +710,7 @@
       "error": "Couldn't load the case history. The previous visits below are not affected.",
       "omitted_one": "{{count}} older visit not included.",
       "omitted_other": "{{count}} older visits not included.",
+      "olderOnly": "No recent previous visits.",
       "openTitle": "Open items",
       "noOpen": "No open items.",
       "visitsTitle": "Visits",
