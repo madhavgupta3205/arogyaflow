@@ -163,10 +163,15 @@ describe("stats / audit: doctors read their own dept only ('ownDept')", () => {
     expect((await get('/audit', h.tokens.tech)).status).toBe(403);
   });
 
-  it('stats/today: scope checked, then 501 until Prompt 13', async () => {
+  it('stats/today: a doctor gets only their own dept; staff any', async () => {
     expect((await get('/stats/today?dept=N', h.tokens.m1)).status).toBe(403);
-    expect((await get('/stats/today', h.tokens.m1)).status).toBe(501);
-    expect((await get('/stats/today?dept=N', h.tokens.staff)).status).toBe(501);
+    const own = await get('/stats/today', h.tokens.m1);
+    expect(own.status).toBe(200);
+    expect(own.body.dept).toBe('M');
+    expect(own.body.byDept).toBeUndefined();
+    const staff = await get('/stats/today?dept=N', h.tokens.staff);
+    expect(staff.status).toBe(200);
+    expect(staff.body.dept).toBe('N');
     expect((await get('/stats/today', h.tokens.tech)).status).toBe(403);
   });
 });

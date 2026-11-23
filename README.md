@@ -55,6 +55,25 @@ Starts the server on http://localhost:4000 and the client on http://localhost:51
 
 Health check: `curl http://localhost:5173/api/health` → `{"ok":true}`.
 
+## Demo day (and after-hours rehearsals)
+
+Demo mode lives on Staff Desk → **Demo** (`/staff/demo`, staff login). It is off until you press **Start**; every simulated record is marked and **Reset** removes only those.
+
+1. **After 16:00 (OPD close time), move the close times first.** Otherwise the day-end job closes every waiting patient within a minute:
+
+   ```bash
+   npm run settings -w server -- opdCloseTime=23:59 registrationCloseTime=23:00
+   ```
+
+   The running server picks this up on the next request (no restart). `npm run settings -w server` with no arguments shows the current values; `opdCloseTime=default registrationCloseTime=default` (or `npm run seed`) puts the §18 defaults back.
+2. Start Ollama and `npm run dev` (fusion needs the `datasets/fusion` MRI/PET pairs and the SwinFusion weights).
+3. On the Demo page: **Preload morning** (~40 patients who arrived over the last 100 minutes), then **Start**.
+4. To present live patients in one department, set it to **0%** in *Department mix* before Preload/Start: the bots never register patients there, and bot doctors never call real patients, so that department's queue holds only the patients you register.
+5. Open the Doctor View as the doctor you will drive. While that page is open the bots leave that doctor alone (the Demo page shows "Human (Doctor View open)").
+6. Afterwards: **Stop**, **Reset**, and put the close times back.
+
+`npm run db:counts -w server` prints document counts (all and simulated), handy to check that Reset left the seeded data alone.
+
 ## Other commands
 
 | Command | What it does |

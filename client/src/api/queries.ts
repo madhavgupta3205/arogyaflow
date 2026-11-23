@@ -35,7 +35,13 @@ import type {
   Visit,
   VisitDetail,
   VisitNotes,
+  AuditPage,
+  DemoConfig,
+  DemoResetResult,
+  DemoStatus,
+  TodayStats,
 } from './types';
+import { auditSearch, type AuditQuery } from '@/lib/audit';
 import { isOrderDrawerOpen } from '@/lib/open-order-drawers';
 
 const STATIC = { staleTime: 5 * 60_000 } as const;
@@ -537,6 +543,60 @@ export function useRunFusion() {
     onSettled: (_d, _e, v) => {
       void qc.invalidateQueries({ queryKey: qk.visit(v.visitId) });
       void qc.invalidateQueries({ queryKey: qk.diagnostics });
+    },
+  });
+}
+
+// ---- Prompt 13: §20.2 stats, §20.1 audit, §19 demo ----
+
+export function useTodayStats(dept: DeptCode | null) {
+  return useQuery({
+    queryKey: qk.statsFor(dept),
+    queryFn: () => apiFetch<TodayStats>(`/stats/today${dept ? `?dept=${dept}` : ''}`),
+    placeholderData: keepPreviousData,
+    ...LIVE,
+  });
+}
+
+export function useAuditLog(params: AuditQuery) {
+  return useQuery({
+    queryKey: [...qk.audit, params],
+    queryFn: () => apiFetch<AuditPage>(`/audit?${auditSearch(params)}`),
+    placeholderData: keepPreviousData,
+    ...LIVE,
+  });
+}
+
+/** Demo status: polled every 2 s while the Demo page is open (no §15 event for it). */
+export const DEMO_POLL_MS = 2000;
+export function useDemoStatus() {
+  return useQuery({
+    queryKey: qk.demo,
+    queryFn: () => apiFetch<DemoStatus>('/demo/status'),
+    refetchInterval: DEMO_POLL_MS,
+    retry: 2,
+  });
+}
+
+export function useDemoAction() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (a: { action: 'start' | 'preload'; config: DemoConfig } | { action: 'stop' }) =>
+      apiFetch<DemoStatus>(`/demo/${a.action}`, {
+        method: 'POST',
+        body: 'config' in a ? a.config : {},
+      }),
+    onSuccess: (status) => client.setQueryData(qk.demo, status),
+  });
+}
+
+export function useDemoReset() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiFetch<DemoResetResult>('/demo/reset', { method: 'POST', body: {} }),
+    onSuccess: (r) => {
+      client.setQueryData(qk.demo, r.status);
+      void client.invalidateQueries();
     },
   });
 }

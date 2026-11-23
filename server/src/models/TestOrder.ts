@@ -27,6 +27,8 @@ const testOrderSchema = new Schema({
   completedAt: Date,
   resultNote: String,
   cancelReason: String,
+  /** §16 addition (Prompt 13): copied from the visit (§19.3); Reset deletes these. */
+  isSimulated: { type: Boolean, required: true, default: false, index: true },
 });
 
 export type TestOrderDoc = InferSchemaType<typeof testOrderSchema>;

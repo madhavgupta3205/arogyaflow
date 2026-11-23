@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { HttpError } from '../lib/errors.js';
 import { authRouter } from './auth.routes.js';
+import { demoRouter } from './demo.routes.js';
 import { fusionRouter } from './fusion.routes.js';
 import { patientsRouter } from './patients.routes.js';
 import { publicRouter } from './public.routes.js';
@@ -27,6 +28,7 @@ apiRouter.use(rosterRouter);
 apiRouter.use(testsRouter);
 apiRouter.use(fusionRouter);
 apiRouter.use(statsRouter);
+apiRouter.use(demoRouter);
 // Unknown /api paths → 404 in the §17 error shape.
 apiRouter.use((_req, _res, next) => {
   next(new HttpError(404, 'NOT_FOUND', 'No such endpoint'));

@@ -224,6 +224,33 @@
   - **PRD §8A scoped to v0.1:** note at the top of §8A; AI-only parts marked *(Phase 2)*; §8A.4 includes EXPIRED and review-lane visits; AC28–AC34 rewritten for the structured card; the two API differences under the §8A.12 §17 row; "LLM case summary (AI prose)" added to §27.
   - **Tests:** 734 server (9 new, each checked to fail on the old code), 339 client (olderOnly state), e2e case-history + doctor-view pass.
 
+- **Prompt 13 — Stats, Audit, Demo mode (2026-11-23, §19, §20, §11.2 f–h):**
+  - **Stats** (`/staff/stats`, `services/stats/`): `computeStats` (pure) + loader; `GET /stats/today?dept=` (overall + `byDept`; doctors own dept). Counts, waits per band and Review (first call per visit and lane, from the call audit), capped, band changes (staff/doctors), specific calls, confidence mix, LLM fallback, consult time. Page: dept tabs, plain numbers and tables, one Recharts bar chart (dataviz skill: one validated hue `--chart-series` = blue-600, no legend, value at the tip, hairline grid, hover tooltip; the table is the table view).
+  - **Audit** (`/staff/audit`): filters (from/to IST days, action, dept) and the page in the URL, 50 per page, rows "who · what · token · reason", a Simulated tag.
+  - **Demo** (`/staff/demo`, `services/demo/`, STAFF only, off by default): Preload morning (40 arrivals, one per 2.5-min slot over the last 100 min, registered oldest first at their arrival time), Start/Stop/Reset, arrival interval, band and dept mix (each 0–100, sum 100; 0% keeps a dept free: "Set a department to 0% to keep it free for live patients."), real-triage toggle, auto-doctors / technician / check-in. 60 templates (20 EN, 20 Hinglish, 20 hi; each checked against rules-only triage at both ends of its age range). Bots go through the same services: `previewTriage` (shared with the route, signed token) → `registerPatientVisit`/`registerEmergency`, the §6.3 transitions, `completeTestOrder` (dataset MRI/PET pairs → real fusion; generated PDF/PNG for other tests), `checkInReview`. Bot doctors write templated notes/advice (§8A.10). Bot timings and choices are hashed from the visit/order id, so they survive restarts and human handovers; `engine.tick(now)` takes a fake clock.
+  - **Presence** (`socket/presence.ts`): a doctor is human-driven while a socket is in `doctor:{id}` (the Doctor View joins it with that doctor's JWT) and for 30 s after the last one leaves (a reload doesn't hand the patient to a bot). Logging in alone doesn't count. The Demo page shows Human / Bot / Nobody per doctor.
+  - **Reset**: deletes every `isSimulated` Visit, Patient, TestOrder, AuditLog and CaseSummary and the visits' upload folders (results + `fusion.png`), after waiting for in-flight jobs and fusions (≤ 10 s); frees doctors busy with a simulated patient; sets today's `newSinceReview` to 0; puts today's token counters back to the highest real token (removed if none).
+  - **Scripts:** `npm run settings -w server -- key=value …` (Settings doc; `key=default`; README "Demo day"), `npm run db:counts -w server`, `npm run demo:soak -w server -- --round full|medicine-free --minutes N`.
+  - **Screenshots** (1366×768, `e2e/demo.spec.ts` + `e2e/staff-stats-shots.spec.ts` → `.shots/stats-*`, `audit-*`, `demo-*`), two rounds against arogya-ui §1/§6. Fixed after round 1: uneven last axis tick and "min" on every tick (now clean steps, unit in the title); the Simulated tag wrapped under long action names (columns re-balanced); Demo Start/Preload/Reset were below the fold (moved to the top of Controls); the Status panel shrank to its content and doctor names wrapped; the after-close command is set as code. Round 2: nothing banned, no overflow with "Dr. Venkatasubramanian Raghunathan", empty/loading/error states forced for all three pages.
+  - **Also fixed:** `fusion/service.test.ts` waited a fixed 20 ms for a held run; under the heavier suite it raced (now waits for the fake's call; the follow-up test asserts the outcome, not which run produced it).
+  - **Tests:** 873 server (139 new: stats compute + route, audit route, demo routes, engine with a fake clock, reset, generator, planner, templates, files, presence, settings args), 374 client (35 new), 37 e2e (2 new), 60 fusion, 771 eval.
+  - **Live session:** `npm run dev` with Ollama (llama3.2:3b) and SwinFusion on MPS, after-hours times moved with `npm run settings`, measured by `npm run demo:soak`. 8 GB Mac with 3.6–4.4 GB of swap in use throughout.
+    - **Round 1, 10 min, §19.2 defaults, real triage + real fusion** (Dr. Neha Mehta driven as the human and ordering MRI + PET twice):
+      - Preload of 40 in 58 s. 28 arrivals, 43 bot calls, 35 consults, 8 tests completed, 4 review check-ins, 1 emergency, 1 not here.
+      - No errors: 0 demo errors, 0 server log errors, 0 failed API calls.
+      - Triage: 69 of 69 LLM OK, p50 1.38 s, p95 1.79 s, max 2.87 s.
+      - Fusion: 2 of 2 READY, SwinFusion 2.15 s and 2.13 s.
+      - API p50 / p95: queues 12 / 22 ms, stats 9 / 19 ms, audit 6 / 70 ms (max 636), demo status 4 / 8 ms, human call next 19 / 28 ms.
+      - Memory (macOS footprint): server 108–125 MB, fusion service 457–500 MB, Ollama runner 581–598 MB. Flat over the 10 minutes.
+      - Reset removed 69 visits, 65 patients, 10 orders, 73 audit entries and 69 folders, and freed 5 doctors. Real counts were unchanged, except 3 real audit entries from Neha's own calls on 3 real patients the e2e had left waiting.
+    - **Round 2, 5 min, Medicine at 0%** (fresh seed; Dr. Anil Sharma human; staff registered 3 real Medicine patients during the round):
+      - Anil was given exactly M-001, M-002 and M-003, all real.
+      - Simulated visits in Medicine: 0 in all 14 samples. The Medicine queue never held a token that wasn't registered live.
+      - 53 simulated visits elsewhere. Reset left the 3 real visits and patients and today's M counter at 3.
+      - Memory: server 126–170 MB, fusion 422–500 MB, Ollama 595–615 MB.
+      - **One stall:** for about 20 s the server sent nothing to Ollama, and the 6 s LLM timer fired late. One simulated triage (32.6 s) and the real M-003 (17.9 s) ended FAILED and fell back to rules, and registration still completed. Likely macOS memory pressure (swap 4.4 of 5.1 GB) pausing the node process; not proven.
+    - The dev database is left freshly seeded plus those 3 real "Live Patient" visits, with the close times back at the defaults.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -280,7 +307,7 @@
   - Doctors read only their own dept's queue, audit and stats (403 otherwise). `GET /visits/:id` includes history for DOCTOR only (§4.2). Result files can be downloaded by DOCTOR and TECHNICIAN.
   - Roster: BUSY can't be set by hand; a status change while the doctor has a CALLED/IN_CONSULT patient → 409; a room must be a CONSULT room and free that day (409); only today's rows can change. A status change emits `roster:changed` + `queue:changed`; a room change emits `roster:changed`.
   - Uploads (§9.5 read for this): 1–5 files of ≤ 10 MB, type from magic bytes. LAB takes PDF/JPG/PNG, RADIOLOGY JPG/PNG (§9.1). Files are checked in memory before they are written; the stored name is a nanoid plus the extension, and `originalName` is kept. Worklist order follows §9.4. `/refer` needs a `note`; `band` is optional. `/order-tests` `notes` → `consult.notes` (or `review.notes`).
-  - `/stats/today` checks the scope, then returns 501 (payload in Prompt 13). `/demo/*` and `/public/rules` are not built (Prompts 13 and 7).
+  - `/stats/today` checked the scope and returned 501 until Prompt 13 (now built). `/public/rules` came in Prompt 7.
 
 - Prompt 5a answers:
   - StatusChip covers `kind="visit" | "test" | "doctor"`. It has a different shape from band chips: sentence case, 1 px border, a small coloured square. Tones: Waiting/neutral, Called/amber-100, In consult/sky-800 outline, Missed/red-700 on white, Tests pending/amber-50, Reports ready/sky-50, Completed/emerald-50. Tests: Ordered/pending, Completed/done, Cancelled/muted. Doctor: Available/done, Busy/active, Break/pending, Off duty/muted.
@@ -412,6 +439,22 @@
   - **§17 addition:** `GET /visits/:id/summary` also returns `facts` (the PRD shape is `{ summary, stale, firstVisit }`). **New permission key** `caseSummary` `{ DOCTOR: 'all' }`.
   - A visit's date is its `arrivalAt`, the same as History. A past REVIEW-lane visit therefore shows its review date, and its tests show the day they were ordered (often the day before).
 
+- **Prompt 13 answers (approved 2026-11-23, all defaults + your additions):**
+  - After hours: `npm run settings -w server -- opdCloseTime=23:59 registrationCloseTime=23:00` (README "Demo day"); the Demo page warns after `opdCloseTime`. The demo e2e moves the times and puts them back.
+  - `POST /demo/preload` (new). Preload and arrivals both follow the dept mix; a dept may be 0%.
+  - Bots call only simulated patients (`callNext(ctx, { simulatedOnly })`, same §7.5 choice on filtered lanes); humans call anyone. A real patient waits for a human doctor.
+  - Stat definitions as in `services/stats/compute.ts` (registered excludes referral copies; seen = calls − not here − still CALLED; waits = first call per visit and lane; capped includes patients still waiting; fallback = FAILED ÷ (OK + FAILED)). Simulated data counts.
+  - Reset counters: back to the highest real token today (removed if none); today's `newSinceReview` → 0.
+  - Bot numbers are named constants in `services/demo/config.ts` (call → start 3–8 s, consult 30–90 s, 10% tests, 5% not here, technician 60–120 s, check-in 30–60 s, 15% returning). Tests by dept: M CBC + Sugar, O X-ray, N MRI + PET (CT without the dataset). Bot staff/technician act as `demo-staff@` / `demo-tech@` users (random password; "Demo bot (staff desk)" in the audit); bot doctors act as the doctor's own user.
+  - Bot staff decisions: red flag on a red-flag complaint → Emergency; a red flag the complaint doesn't support → kept in OPD with a reason (RED_FLAG_OVERRIDDEN); LOW confidence → the complaint's band with "Nurse check (simulated)"; else the suggested band.
+  - Demo config lives in memory (a restart = stopped). The Demo page polls status every 2 s (no new §15 event).
+- **§16 / §17 additions (Prompt 13, approved 2026-11-23):**
+  - §16: **`isSimulated`** on Patient, TestOrder and AuditLog (Visit and CaseSummary had it). `audit()` marks an entry simulated when its visit is. Real and simulated patients never match each other in registration; the phone lookup ignores simulated ones.
+  - CALL_NEXT / CALL_SPECIFIC audit `details` gain **`band`** and **`waitMinutes`**.
+  - `GET /audit` items gain **`actorName`, `token`** (the review token for review actions), **`deptCode`, `isSimulated`**.
+  - `GET /stats/today` payload (shape in `services/stats/load.ts`); without `dept` it adds `byDept`.
+  - **`POST /demo/preload`** (new, 202). `POST /demo/start` and `/demo/preload` take the §19.2 controls (zod `demoConfigSchema`). `GET /demo/status` → running, config, defaults, preload progress, activity, errors, simulated counts by status, doctors with `driver`, `datasetPairs`, `afterClose`. `POST /demo/reset` → `{ deleted, status }`.
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
@@ -419,7 +462,7 @@
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
-- Not in this phase: §24 symptom templates (Prompt 13), demo-mode fusion uploads from the dataset (Prompt 13), `/stats/today` payload and `/demo/*` (Prompt 13), wayfinding / "Show me the way" (§11.5, §28).
+- Not in this phase: wayfinding / "Show me the way" and the floor map (§11.5, §28).
 - Review check-in (T12) clears `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration drops out of the NEW-lane §7.7 average once it is reviewed (accepted for v0.1).
 - The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
 - `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
@@ -463,9 +506,20 @@
 
 - **AI case summary is not built (moved to Phase 2, Prompt 12 scope change).** Still open from §8A: the LLM summary, citation and dose checks, cache and "Out of date", prefetch, queue and timeout, the AI ACs, the §8A.11 evaluation, and deleting summaries on demo reset. PRD §8A now marks these *(Phase 2)*. **Phase 2 hooks already in the code, unused in v0.1:** the `CaseSummary` model, the AuditLog actions `SUMMARY_GENERATED` / `SUMMARY_COPIED_TO_NOTES`, and the Settings `summaryEnabled`, `summaryPrefetchOnCall`, `summaryTimeoutMs`, `summaryMaxConcurrent`; the response's `summary`/`stale` fields and `inputHash`.
 - Case history chips only work for visits in the History list (newest 20 of any status). With ≤ `summaryMaxVisits` (10) included visits this only fails if more than 10 newer no-show/day-end visits sit in between; the chip is then disabled.
+- **Demo mode (Prompt 13):**
+  - Bots never call real patients, so a real patient in a dept with no human doctor waits until someone opens that Doctor View. Use a 0% dept for live patients.
+  - Demo config is in memory: a server restart stops the demo (simulated data stays until Reset).
+  - The 30 s human grace period means a doctor whose Doctor View just closed stays "Human" for 30 s.
+  - Bot doctors write the same short notes; LLM summaries of simulated complaints come from the real LLM when "Use real triage" is on.
+  - Preload registers patients with the clock set to their arrival time, so their audit entries and slips carry those times. Preloading before 01:40 IST would date some arrivals the day before (not handled).
+  - With "Use real triage" on, LLM false red flags (known llama3.2:3b issue) are kept in OPD by the bot desk with "Simulated: not an emergency on review", so they show as RED_FLAG_OVERRIDDEN in the audit.
+  - Live session round 2: one ~20 s stall of the server process (no Ollama traffic, the 6 s LLM timer fired ~12 s late) on the 8 GB Mac with swap nearly full. Two triages fell back to rules as designed. Close other apps before a demo (see the Prompt 9 latency note); measure event-loop lag next time if it repeats.
+  - `datasets/` is gitignored: without the AANLIB pairs, bot neurologists order CT instead of MRI + PET (the Demo page says so).
+  - Running the e2e reseeds the dev database (as before); the demo spec and the soak script leave no simulated data behind.
+  - Stats "seen" and waits use today's audit entries, so entries deleted by Reset drop out of the numbers (intended: simulated activity disappears).
 
 ## Next step
-- Next prompt in the build plan (Prompt 13 demo mode). The AI case summary is Phase 2 (§8A.6–§8A.9 on top of `services/summary/`). Open decision for you: whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
+- Next prompt in the build plan. Before the panel: a demo rehearsal with `npm run demo:soak` and the README "Demo day" steps. The AI case summary is Phase 2 (§8A.6–§8A.9 on top of `services/summary/`). Open decision for you: whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.

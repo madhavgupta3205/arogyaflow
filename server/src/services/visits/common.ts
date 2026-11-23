@@ -108,6 +108,9 @@ export async function audit(
   details: Record<string, unknown> = {},
   reason?: string,
 ): Promise<void> {
+  // §19.3: an entry about a simulated visit is simulated too, whoever acted (a human
+  // doctor calling a demo patient), so Reset removes it with the visit.
+  const sim = visitId ? !!(await Visit.exists({ _id: oid(visitId), isSimulated: true })) : false;
   await AuditLog.create({
     at: ctx.now,
     actorUserId: oid(ctx.actor.userId),
@@ -116,6 +119,7 @@ export async function audit(
     ...(visitId ? { visitId: oid(visitId) } : {}),
     details,
     ...(reason ? { reason } : {}),
+    isSimulated: sim,
   });
 }
 

@@ -34,6 +34,11 @@ export const qk = {
   fusionImages: ['fusion-image'] as const,
   fusionImagesOf: (visitId: string) => ['fusion-image', visitId] as const,
   fusionImage: (visitId: string, runId: string | null) => ['fusion-image', visitId, runId] as const,
+  // Prompt 13: fairness stats (§20.2), audit (§20.1), demo status (§19, polled).
+  stats: ['stats'] as const,
+  statsFor: (dept: DeptCode | null) => ['stats', dept ?? 'all'] as const,
+  audit: ['audit'] as const,
+  demo: ['demo'] as const,
 };
 
 export const STAFF_EVENTS = [
@@ -60,7 +65,17 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
   switch (event) {
     case 'queue:changed':
     case 'visit:called':
-      return [queue, qk.handoff, qk.search, qk.lookup, qk.roster, qk.visits, qk.public];
+      return [
+        queue,
+        qk.handoff,
+        qk.search,
+        qk.lookup,
+        qk.roster,
+        qk.visits,
+        qk.public,
+        qk.stats,
+        qk.audit,
+      ];
     case 'visit:changed':
     case 'tests:changed':
       // qk.roster: the Doctor View finds its active visit through the roster row (Prompt 6).
@@ -71,10 +86,12 @@ export function keysForEvent(event: StaffEvent, payload: unknown): (readonly unk
         qk.visits,
         qk.roster,
         qk.public,
+        qk.stats,
+        qk.audit,
         ...(event === 'tests:changed' ? [qk.diagnostics] : []),
       ];
     case 'roster:changed':
-      return [qk.roster, queue, qk.public];
+      return [qk.roster, queue, qk.public, qk.audit];
     case 'fusion:changed': {
       // §15 "Refetch viewer": the visit (status, metrics), the fused image, the
       // Diagnostics fusion list.

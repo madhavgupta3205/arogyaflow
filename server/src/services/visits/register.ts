@@ -24,6 +24,8 @@ export interface RegisterInput {
    * red flags. Kept in the RED_FLAG_OVERRIDDEN audit entry (not a Visit field).
    */
   redFlagOverrideReason?: string;
+  /** §19.3 demo mode: the visit is simulated (Reset deletes it). */
+  isSimulated?: boolean;
 }
 
 /**
@@ -68,6 +70,7 @@ export async function registerVisit(ctx: TransitionCtx, input: RegisterInput): P
     tags: input.tags ?? [],
     triage: input.triage,
     arrivalAt: ctx.now,
+    isSimulated: input.isSimulated ?? false,
   });
   if (redFlags.length > 0) {
     await audit(
@@ -112,6 +115,7 @@ export async function redirectToEmergency(
     tags: input.tags ?? [],
     triage: input.triage,
     arrivalAt: ctx.now,
+    isSimulated: input.isSimulated ?? false,
   });
   await audit(ctx, 'REDIRECT_EMERGENCY', visit._id, { redFlags: input.triage.redFlags });
   emitEvent(queueChanged(input.deptCode));

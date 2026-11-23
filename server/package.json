@@ -10,7 +10,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
-    "seed": "tsx src/seed/seed.ts"
+    "seed": "tsx src/seed/seed.ts",
+    "settings": "tsx src/scripts/settings.ts",
+    "db:counts": "tsx src/scripts/counts.ts",
+    "demo:soak": "tsx src/scripts/demo-soak.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

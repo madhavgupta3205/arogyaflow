@@ -557,3 +557,135 @@ export interface CaseHistoryResponse {
   summary: null;
   stale: boolean;
 }
+
+// ---- Prompt 13: §20.2 stats, §20.1 audit, §19 demo ----
+
+export type WaitGroup = 'URGENT' | 'PRIORITY' | 'ROUTINE' | 'REVIEW';
+export interface WaitStat {
+  called: number;
+  avgMinutes: number | null;
+  maxMinutes: number | null;
+}
+export interface StatsBlock {
+  counts: {
+    registered: number;
+    seen: number;
+    waiting: number;
+    referred: number;
+    emergency: number;
+    noShows: number;
+  };
+  waits: Record<WaitGroup, WaitStat>;
+  capped: number;
+  bandChanges: { staff: number; doctors: number };
+  specificCalls: number;
+  triage: {
+    total: number;
+    confidence: Record<'HIGH' | 'MEDIUM' | 'LOW', number>;
+    confidencePct: Record<'HIGH' | 'MEDIUM' | 'LOW', number | null>;
+    llm: { ok: number; failed: number; skipped: number };
+    fallbackPct: number | null;
+  };
+  consult: Record<Lane, { count: number; avgMinutes: number | null }>;
+}
+export interface TodayStats extends StatsBlock {
+  date: string;
+  dept: DeptCode | null;
+  maxWaitMinutes: number;
+  generatedAt: string;
+  byDept?: Record<DeptCode, StatsBlock>;
+}
+
+export type AuditAction =
+  | 'BAND_CHANGED'
+  | 'CALL_SPECIFIC'
+  | 'RED_FLAG_OVERRIDDEN'
+  | 'REDIRECT_EMERGENCY'
+  | 'REJOIN'
+  | 'NOT_HERE'
+  | 'REFERRAL'
+  | 'ROSTER_CHANGED'
+  | 'TEST_CANCELLED'
+  | 'CHECK_IN'
+  | 'CALL_NEXT'
+  | 'SUMMARY_GENERATED'
+  | 'SUMMARY_COPIED_TO_NOTES';
+export interface AuditItem {
+  _id: string;
+  at: string;
+  actorUserId: string;
+  actorRole: Role;
+  actorName: string | null;
+  action: AuditAction;
+  visitId?: string;
+  token: string | null;
+  deptCode: DeptCode | null;
+  reason?: string;
+  details: Record<string, unknown>;
+  isSimulated: boolean;
+}
+export interface AuditPage {
+  items: AuditItem[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface DemoConfig {
+  arrivalIntervalSec: number;
+  bandMix: Record<Band, number>;
+  redFlagPct: number;
+  deptMix: Record<DeptCode, number>;
+  realTriage: boolean;
+  autoDoctors: boolean;
+  autoTechnician: boolean;
+  autoCheckIn: boolean;
+}
+export type DemoDriver = 'HUMAN' | 'BOT' | 'NOT_ACTING' | 'NO_BOTS';
+export interface DemoDoctor {
+  doctorId: string;
+  name: string;
+  dept: DeptCode;
+  roomCode: string;
+  status: DoctorStatus;
+  token: string | null;
+  patientSimulated: boolean | null;
+  driver: DemoDriver;
+}
+export interface DemoStatus {
+  running: boolean;
+  startedAt: string | null;
+  config: DemoConfig;
+  defaults: DemoConfig;
+  preloadCount: number;
+  preload: { done: number; total: number; running: boolean; startedAt: string } | null;
+  activity: {
+    arrivals: number;
+    emergencies: number;
+    calls: number;
+    notHere: number;
+    consultsCompleted: number;
+    testsOrdered: number;
+    testsCompleted: number;
+    checkIns: number;
+    skipped: number;
+  };
+  errors: { at: string; action: string; message: string }[];
+  simulated: { patients: number; visits: number; byStatus: Partial<Record<VisitStatus, number>> };
+  doctors: DemoDoctor[];
+  datasetPairs: number;
+  afterClose: boolean;
+  opdCloseTime: string;
+}
+export interface DemoResetResult {
+  deleted: {
+    visits: number;
+    patients: number;
+    testOrders: number;
+    auditEntries: number;
+    caseSummaries: number;
+    uploadFolders: number;
+    doctorsFreed: number;
+  };
+  status: DemoStatus;
+}

@@ -43,6 +43,11 @@ export const emergencyBodySchema = z.object({
 });
 export type EmergencyBody = z.infer<typeof emergencyBodySchema>;
 
+/** Demo mode (§19): the bots register through these same functions with the flag set. */
+export interface SimOpts {
+  isSimulated?: boolean;
+}
+
 const MISMATCH_MESSAGES: Record<TriageMismatch, string> = {
   INPUT_MISMATCH: 'triageResult does not match triageInput; run the preview again',
   MISSING_RED_FLAG: 'triageResult is missing a red flag raised by the rules',
@@ -136,9 +141,11 @@ function duplicateError(v: LeanVisit): HttpError {
 export async function registerPatientVisit(
   ctx: TransitionCtx,
   body: RegisterBody,
+  opts: SimOpts = {},
 ): Promise<{ visit: LeanVisit; slip: Slip }> {
   const triageResult = await checkTriage(body, ctx.now);
-  const patient = await findOrCreatePatient(body.patient);
+  const isSimulated = opts.isSimulated ?? false;
+  const patient = await findOrCreatePatient(body.patient, { isSimulated });
   const date = istDate(ctx.now);
   const s = await getSettings();
   const missedBefore = new Date(ctx.now.getTime() - s.missedRejoinMinutes * MS_PER_MINUTE);
@@ -163,6 +170,7 @@ export async function registerPatientVisit(
     triage,
     tags,
     ...(body.redFlagOverrideReason ? { redFlagOverrideReason: body.redFlagOverrideReason } : {}),
+    isSimulated,
   });
 
   // E1 double-submit race: if another registration slipped in, the earliest one wins.
@@ -182,13 +190,16 @@ export async function registerPatientVisit(
 export async function registerEmergency(
   ctx: TransitionCtx,
   body: EmergencyBody,
+  opts: SimOpts = {},
 ): Promise<LeanVisit> {
   const triageResult = await checkTriage(body, ctx.now);
-  const patient = await findOrCreatePatient(body.patient);
+  const isSimulated = opts.isSimulated ?? false;
+  const patient = await findOrCreatePatient(body.patient, { isSimulated });
   return redirectToEmergency(ctx, {
     patientId: patient._id,
     deptCode: body.deptCode,
     triage: { ...triageResult, changedByStaff: false } as TriageInput,
+    isSimulated,
   });
 }
 

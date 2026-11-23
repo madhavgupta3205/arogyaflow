@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Settings, SETTINGS_ID } from '../../models/Settings.js';
 import { TestOrder } from '../../models/TestOrder.js';
 import { Visit } from '../../models/Visit.js';
@@ -40,6 +40,10 @@ const clock = useApiClock();
 const uploadsDir = useTempUploads();
 const events = useRecordedEvents();
 const fake = useFakeFusion();
+
+/** Waits until the fake has been called `n` times (a held run has reached its gate). */
+const callsReach = (n: number) =>
+  vi.waitFor(() => expect(fake.calls.length).toBeGreaterThanOrEqual(n), { timeout: 5000 });
 
 const MRI_PNG = Buffer.concat([PNG, Buffer.from(' mri')]);
 const PET_PNG = Buffer.concat([PNG, Buffer.from(' pet')]);
@@ -239,7 +243,7 @@ describe('re-runs and claims', () => {
     await uploadResult(h.tokens.tech, v.orders.MRI!, [[MRI_PNG, 'mri.png']]);
     await uploadResult(h.tokens.tech, v.orders.PET!, [[PET_PNG, 'pet.png']]);
     // The upload's run is waiting inside the fake; a second auto run finds PENDING.
-    await new Promise((r) => setTimeout(r, 20));
+    await callsReach(1);
     expect(await runFusion(v.visitId, 'auto')).toBeNull();
     fake.release();
     await settleFusion();
@@ -271,8 +275,9 @@ describe('re-runs and claims', () => {
     await writeFile(path.join(dir, 'v2.png'), newer);
 
     fake.set({ kind: 'gate' });
+    const before = fake.calls.length;
     const run = runFusion(v.visitId, 'auto');
-    await new Promise((r) => setTimeout(r, 20));
+    await callsReach(before + 1);
     const mid = (await Visit.findById(v.visitId).lean())!;
     expect(mid.fusionStatus).toBe('PENDING');
     expect(mid.fusion).toBeUndefined();
@@ -332,8 +337,9 @@ describe('the fused pair is the newest pair (review finding)', () => {
     // MRI2 lands → fusion of MRI2 + PET1 starts and is held inside the fake.
     fake.set({ kind: 'gate' });
     clock.set(minutes(10));
+    const before = fake.calls.length;
     expect((await uploadResult(h.tokens.tech, mri2, [[MRI2, 'mri2.png']])).status).toBe(200);
-    await new Promise((r) => setTimeout(r, 20));
+    await callsReach(before + 1);
     expect(await status(v.visitId)).toBe('PENDING');
 
     // PET2 lands while PENDING: its own trigger can't claim.
@@ -397,8 +403,9 @@ describe('the fused pair is the newest pair (review finding)', () => {
     const v = await completePair();
     const pet2 = await reorder(v.visitId, 'PET');
     fake.set({ kind: 'gate' });
+    const before = fake.calls.length;
     const held = runFusion(v.visitId, 'auto'); // re-fuse the same pair, held in the fake
-    await new Promise((r) => setTimeout(r, 20));
+    await callsReach(before + 1);
     clock.set(minutes(10));
     expect(
       (
@@ -410,10 +417,14 @@ describe('the fused pair is the newest pair (review finding)', () => {
     maybeTriggerFusion(v.visitId, 'PET'); // also refused: PENDING
     fake.set({ kind: 'throw' });
     fake.release();
-    // The held run ends READY on the old pair, the follow-up fuses the new pair and fails.
-    expect(await held).toBe('FAILED');
+    // The held run ends READY on the old pair, then the new pair is fused and fails.
+    // Which run fuses it depends on timing: usually the held run's follow-up, but under
+    // load the upload's own trigger can claim first once the held run is READY (both are
+    // correct). The visit always ends FAILED after fusing the newest pair.
+    await held;
     await settleFusion();
     expect(fake.calls).toHaveLength(3);
+    expect(fake.calls.at(-1)!.pet.buffer.toString()).toContain(' p2');
     expect(await status(v.visitId)).toBe('FAILED');
   });
 });

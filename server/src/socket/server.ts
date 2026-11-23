@@ -2,7 +2,9 @@ import type { Server as HttpServer } from 'node:http';
 import { Server, type Socket } from 'socket.io';
 import { verifyToken, type AuthUser } from '../auth/jwt.js';
 import { DEPT_CODES } from '../models/enums.js';
+import { now } from '../lib/clock.js';
 import { setEventSink, type EventSink } from './events.js';
+import { presence } from './presence.js';
 
 // PRD §15 rooms. Clients join after connecting:
 //   socket.emit('join', ['dept:M', 'visit:abc'], ({ joined, rejected }) => …)
@@ -50,6 +52,8 @@ export function attachSocketServer(httpServer: HttpServer): { io: Server; detach
         if (canJoinRoom(room, user)) {
           void socket.join(room);
           joined.push(room);
+          const doctor = DOCTOR_ROOM.exec(room);
+          if (doctor) presence.joined(doctor[1]!, socket.id); // §19.2 human-driven doctor
         } else {
           rejected.push(room);
         }
@@ -57,8 +61,13 @@ export function attachSocketServer(httpServer: HttpServer): { io: Server; detach
       if (typeof ack === 'function') ack({ joined, rejected });
     });
     socket.on('leave', (rooms: unknown) => {
-      for (const room of asRooms(rooms)) void socket.leave(room);
+      for (const room of asRooms(rooms)) {
+        void socket.leave(room);
+        const doctor = DOCTOR_ROOM.exec(room);
+        if (doctor) presence.left(doctor[1]!, socket.id, now());
+      }
     });
+    socket.on('disconnect', () => presence.socketGone(socket.id, now()));
   });
   const sink: EventSink = (e) => {
     // One emit to the union of rooms: a socket in two of them gets the event once.

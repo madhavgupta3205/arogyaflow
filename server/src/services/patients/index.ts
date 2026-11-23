@@ -24,28 +24,39 @@ function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Real and simulated (§19.3) patients never match each other. */
+function simFilter(isSimulated: boolean) {
+  return isSimulated ? { isSimulated: true } : { isSimulated: { $ne: true } };
+}
+
 /**
  * Registration has no patientId (§17.3): the same phone + name (trimmed,
  * case-insensitive) is the same patient; age and gender are refreshed. Otherwise a
- * new Patient is created (families may share a phone).
+ * new Patient is created (families may share a phone). Demo mode passes
+ * `isSimulated`, so a random demo phone never attaches to a real patient.
  */
-export async function findOrCreatePatient(p: PatientBody) {
+export async function findOrCreatePatient(p: PatientBody, opts: { isSimulated?: boolean } = {}) {
+  const isSimulated = opts.isSimulated ?? false;
   const existing = await Patient.findOneAndUpdate(
-    { phone: p.phone, name: { $regex: `^${escapeRegex(p.name)}$`, $options: 'i' } },
+    {
+      phone: p.phone,
+      name: { $regex: `^${escapeRegex(p.name)}$`, $options: 'i' },
+      ...simFilter(isSimulated),
+    },
     { $set: { age: p.age, gender: p.gender } },
     { returnDocument: 'after', sort: { createdAt: 1 } },
   ).lean();
   if (existing) return existing;
-  return (await Patient.create(p)).toObject();
+  return (await Patient.create({ ...p, isSimulated })).toObject();
 }
 
 /**
  * §17.3 GET /patients/lookup?phone= : the patient most recently seen on this phone,
  * their visits within `followUpLookbackDays` (§18, drives the Follow-up tick) and
- * their visits still active today.
+ * their visits still active today. Simulated (demo) patients are left out.
  */
 export async function lookupPatient(phone: string, now: Date) {
-  const patients = await Patient.find({ phone }).lean();
+  const patients = await Patient.find({ phone, ...simFilter(false) }).lean();
   if (patients.length === 0) return { recentVisits: [], activeVisitsToday: [] };
   const today = istDate(now);
   const latest = await Visit.findOne({ patientId: { $in: patients.map((p) => p._id) } })

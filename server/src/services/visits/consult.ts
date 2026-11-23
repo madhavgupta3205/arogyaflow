@@ -115,6 +115,7 @@ export async function orderTests(
       status: 'ORDERED',
       orderedBy: oid(ctx.actor.userId),
       orderedAt: ctx.now,
+      isSimulated: visit.isSimulated,
     })),
   );
   let updated: LeanVisit;
@@ -185,6 +186,7 @@ export async function refer(
     triage: visit.triage,
     arrivalAt: visit.arrivalAt, // §7.6: keeps waiting credit
     referredFromVisitId: visit._id,
+    isSimulated: visit.isSimulated,
   });
   const referral = created.toObject() as LeanVisit;
 

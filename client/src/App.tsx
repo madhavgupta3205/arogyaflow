@@ -12,7 +12,8 @@ import QueuesPage from '@/pages/staff/queues/queues-page';
 import CheckinPage from '@/pages/staff/checkin/checkin-page';
 import MissedPage from '@/pages/staff/missed/missed-page';
 import RosterPage from '@/pages/staff/roster/roster-page';
-import StaffPlaceholder from '@/pages/staff/placeholders';
+import AuditPage from '@/pages/staff/audit/audit-page';
+import DemoPage from '@/pages/staff/demo/demo-page';
 import PatientPage from '@/pages/patient/patient-page';
 import TvPage from '@/pages/tv/tv-page';
 import RulesPage from '@/pages/rules/rules-page';
@@ -22,6 +23,8 @@ const queryClient = new QueryClient({
 });
 
 // Dev-only styleguide routes; tree-shaken out of production builds.
+// Recharts is only needed on the Stats page, so it loads with that page.
+const StatsPage = lazy(() => import('./pages/staff/stats/stats-page'));
 const Styleguide = import.meta.env.DEV ? lazy(() => import('./pages/dev/styleguide')) : null;
 const StyleguidePublic = import.meta.env.DEV
   ? lazy(() => import('./pages/dev/styleguide-public'))
@@ -55,9 +58,9 @@ export function App() {
                   <Route path="checkin" element={<CheckinPage />} />
                   <Route path="missed" element={<MissedPage />} />
                   <Route path="roster" element={<RosterPage />} />
-                  <Route path="stats" element={<StaffPlaceholder />} />
-                  <Route path="audit" element={<StaffPlaceholder />} />
-                  <Route path="demo" element={<StaffPlaceholder />} />
+                  <Route path="stats" element={<StatsPage />} />
+                  <Route path="audit" element={<AuditPage />} />
+                  <Route path="demo" element={<DemoPage />} />
                 </Route>
               </Route>
               <Route element={<RequireRole role="DOCTOR" />}>

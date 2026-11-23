@@ -9,6 +9,8 @@ const auditLogSchema = new Schema({
   visitId: { type: Schema.Types.ObjectId, ref: 'Visit' },
   details: { type: Schema.Types.Mixed, default: () => ({}) },
   reason: String,
+  /** §16 addition (Prompt 13): the entry is about a simulated visit (§19.3). */
+  isSimulated: { type: Boolean, required: true, default: false, index: true },
 });
 auditLogSchema.index({ at: -1 });
 

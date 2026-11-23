@@ -108,14 +108,27 @@ describe('§15 socket events → query invalidation', () => {
   });
   it('an unknown dept falls back to every queue', () => {
     expect(keysForEvent('queue:changed', { dept: 'X' })).toContainEqual(qk.queues);
-    expect(keysForEvent('roster:changed', null)).toEqual([qk.roster, qk.queues, qk.public]);
+    expect(keysForEvent('roster:changed', null)).toEqual([
+      qk.roster,
+      qk.queues,
+      qk.public,
+      qk.audit,
+    ]);
   });
   it('roster:changed refetches the roster and that dept’s counters', () => {
     expect(keysForEvent('roster:changed', { dept: 'N' })).toEqual([
       qk.roster,
       qk.queue('N'),
       qk.public,
+      qk.audit,
     ]);
+  });
+  it('Prompt 13: queue, visit and test changes refetch the stats and the audit log', () => {
+    for (const e of ['queue:changed', 'visit:called', 'visit:changed', 'tests:changed'] as const) {
+      const keys = keysForEvent(e, { dept: 'M' });
+      expect(keys).toContainEqual(qk.stats);
+      expect(keys).toContainEqual(qk.audit);
+    }
   });
   it('visit and test changes refetch queues, search and visit details', () => {
     for (const e of ['visit:changed', 'tests:changed'] as const) {

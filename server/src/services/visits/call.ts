@@ -86,7 +86,32 @@ async function afterClaim(claimed: LeanVisit): Promise<void> {
  * atomically; if another doctor wins the claim (E4), re-queries and tries the
  * next candidate. Every lost claim removes one WAITING visit, so the loop ends.
  */
-export async function callNext(ctx: TransitionCtx): Promise<CallResult> {
+/**
+ * §20.2: the call audit records the band and the wait (arrival → called, minutes), so
+ * the fairness stats keep the NEW-lane wait of a visit that is later reviewed (T12
+ * unsets calledAt) and the first wait of a rejoined one.
+ */
+export function callDetails(claimed: LeanVisit): { band: string; waitMinutes: number } {
+  const calledAt = claimed.calledAt ?? claimed.arrivalAt;
+  return {
+    band: claimed.band,
+    waitMinutes: Math.max(0, (calledAt.getTime() - claimed.arrivalAt.getTime()) / 60_000),
+  };
+}
+
+export interface CallNextOptions {
+  /**
+   * §19 demo bots only: choose among simulated visits, so a bot never takes a real
+   * patient the presenter's doctor is waiting for. The same §7.5 choice runs on the
+   * filtered lanes. Humans never pass this.
+   */
+  simulatedOnly?: boolean;
+}
+
+export async function callNext(
+  ctx: TransitionCtx,
+  opts: CallNextOptions = {},
+): Promise<CallResult> {
   const doctorId = requireDoctor(ctx);
   const doctor = await Doctor.findById(doctorId).lean();
   if (!doctor) throw new HttpError(404, 'NOT_FOUND', 'Doctor not found');
@@ -99,11 +124,13 @@ export async function callNext(ctx: TransitionCtx): Promise<CallResult> {
   let newSinceReview = roster.newSinceReview;
   try {
     while (!claimed) {
-      const [news, reviews, statuses] = await Promise.all([
+      const [allNews, allReviews, statuses] = await Promise.all([
         loadNewLane(doctor.deptCode),
         loadReviewLane(doctor.deptCode),
         rosterStatuses(date, doctor.deptCode),
       ]);
+      const news = opts.simulatedOnly ? allNews.filter((v) => v.isSimulated) : allNews;
+      const reviews = opts.simulatedOnly ? allReviews.filter((v) => v.isSimulated) : allReviews;
       const choice = chooseNext({
         reviews: callableReviews(reviews, doctorId.toString(), ctx.now, statuses),
         news: computeNewLaneOrder(news, ctx.now, s).map((r) => r.visit),
@@ -131,7 +158,7 @@ export async function callNext(ctx: TransitionCtx): Promise<CallResult> {
   }
 
   await Roster.updateOne({ _id: roster._id }, { $set: { newSinceReview } });
-  await audit(ctx, 'CALL_NEXT', claimed._id, { lane, newSinceReview });
+  await audit(ctx, 'CALL_NEXT', claimed._id, { lane, newSinceReview, ...callDetails(claimed) });
   await afterClaim(claimed);
   return { called: claimed, lane };
 }
@@ -176,7 +203,13 @@ export async function callSpecific(
     await unlockDoctor(roster._id);
     throw new HttpError(409, 'ALREADY_CALLED', 'Patient was just called by another doctor');
   }
-  await audit(ctx, 'CALL_SPECIFIC', claimed._id, { lane: claimed.lane }, trimmed);
+  await audit(
+    ctx,
+    'CALL_SPECIFIC',
+    claimed._id,
+    { lane: claimed.lane, ...callDetails(claimed) },
+    trimmed,
+  );
   await afterClaim(claimed);
   return { called: claimed };
 }
