@@ -68,29 +68,25 @@ export async function rosterStatuses(
 }
 
 /**
- * §7.7 consult durations (minutes), most recent first: consultStartAt → consultEndAt.
- * Skips visits still IN_CONSULT and any pair whose end is before its start.
+ * §7.7 consult durations (minutes), most recent first, from `Visit.consults` (one entry
+ * per ended consult, kept through a review check-in): startAt → endAt in this lane.
+ * Skips any entry whose end is before its start.
  */
 export async function recentConsultDurations(
   dept: DeptCode,
   lane: Lane,
   limit: number = CONSULT_HISTORY_SIZE,
 ): Promise<number[]> {
-  const rows = await Visit.find(
-    {
-      deptCode: dept,
-      lane,
-      status: { $ne: 'IN_CONSULT' },
-      consultStartAt: { $ne: null },
-      consultEndAt: { $ne: null },
-      $expr: { $gte: ['$consultEndAt', '$consultStartAt'] },
-    },
-    { consultStartAt: 1, consultEndAt: 1 },
-  )
-    .sort({ consultEndAt: -1 })
-    .limit(limit)
-    .lean();
-  return rows.map((r) => (r.consultEndAt!.getTime() - r.consultStartAt!.getTime()) / MS_PER_MINUTE);
+  const rows = await Visit.aggregate<{ startAt: Date; endAt: Date }>([
+    { $match: { deptCode: dept, 'consults.lane': lane } },
+    { $unwind: '$consults' },
+    { $replaceRoot: { newRoot: '$consults' } },
+    { $match: { lane, $expr: { $gte: ['$endAt', '$startAt'] } } },
+    { $sort: { endAt: -1 } },
+    { $limit: limit },
+    { $project: { _id: 0, startAt: 1, endAt: 1 } },
+  ]);
+  return rows.map((r) => (r.endAt.getTime() - r.startAt.getTime()) / MS_PER_MINUTE);
 }
 
 /**

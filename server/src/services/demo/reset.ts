@@ -1,11 +1,11 @@
 // PRD §19.2 Reset: deletes every `isSimulated` record (visits, patients, test orders,
 // audit entries, case summaries) and their upload folders (result files and the fused
-// image), frees doctors busy with a simulated patient and resets today's counters.
+// image), frees doctors left BUSY with no patient and resets today's counters.
 // Seeded and real data are never touched.
 import { rm } from 'node:fs/promises';
 import type { Types } from 'mongoose';
 import path from 'node:path';
-import { istDate, istDateTime } from '../../lib/date.js';
+import { istDate } from '../../lib/date.js';
 import { AuditLog } from '../../models/AuditLog.js';
 import { CaseSummary } from '../../models/CaseSummary.js';
 import { Counter } from '../../models/Counter.js';
@@ -51,17 +51,45 @@ export function counterTargets(
   return out;
 }
 
+/**
+ * Highest token sequence each of today's counters has among the visits still stored:
+ * NEW tokens of visits dated today, review tokens issued today (`reviewDate`).
+ * Optionally just one (dept, lane).
+ */
+async function realTokenMaxima(
+  today: string,
+  dept?: DeptCode,
+  lane?: Lane,
+): Promise<Map<string, number>> {
+  const deptFilter = dept ? { deptCode: dept } : {};
+  const [news, reviews] = await Promise.all([
+    lane === 'REVIEW'
+      ? []
+      : Visit.find(
+          { date: today, token: { $exists: true }, ...deptFilter },
+          { deptCode: 1, token: 1 },
+        ).lean(),
+    lane === 'NEW'
+      ? []
+      : Visit.find(
+          { reviewDate: today, reviewToken: { $exists: true }, ...deptFilter },
+          { deptCode: 1, reviewToken: 1 },
+        ).lean(),
+  ]);
+  return counterTargets(today, [
+    ...news.map((v) => ({ deptCode: v.deptCode, lane: 'NEW' as const, token: v.token ?? null })),
+    ...reviews.map((v) => ({
+      deptCode: v.deptCode,
+      lane: 'REVIEW' as const,
+      token: v.reviewToken ?? null,
+    })),
+  ]);
+}
+
 export async function resetSimulated(now: Date): Promise<ResetResult> {
   const today = istDate(now);
-  const dayStart = istDateTime(today, '00:00');
   const sim = { isSimulated: true };
-  const [visitIds, busy] = await Promise.all([
-    Visit.distinct('_id', sim) as Promise<Types.ObjectId[]>,
-    Visit.find(
-      { ...sim, status: { $in: ['CALLED', 'IN_CONSULT'] }, doctorId: { $exists: true } },
-      { doctorId: 1 },
-    ).lean(),
-  ]);
+  const visitIds = (await Visit.distinct('_id', sim)) as Types.ObjectId[];
 
   const [visits, patients, testOrders, auditEntries, caseSummaries] = await Promise.all([
     Visit.deleteMany(sim),
@@ -76,45 +104,38 @@ export async function resetSimulated(now: Date): Promise<ResetResult> {
     visitIds.map((id) => rm(path.join(uploads, id.toString()), { recursive: true, force: true })),
   );
 
+  // After the delete: every doctor left BUSY with no CALLED/IN_CONSULT visit is freed, so
+  // a doctor who called a simulated patient while Reset was running is not left BUSY.
+  const engaged = await Visit.distinct('doctorId', {
+    status: { $in: ['CALLED', 'IN_CONSULT'] },
+    doctorId: { $exists: true },
+  });
   const freed = await Roster.updateMany(
-    {
-      date: today,
-      doctorId: { $in: busy.flatMap((b) => (b.doctorId ? [b.doctorId] : [])) },
-      status: 'BUSY',
-    },
+    { date: today, status: 'BUSY', doctorId: { $nin: engaged } },
     { $set: { status: 'AVAILABLE' } },
   );
   await Roster.updateMany({ date: today }, { $set: { newSinceReview: 0 } });
 
-  // Tokens still held today by real visits: NEW tokens of visits dated today, review
-  // tokens of reviews checked in today (their arrivalAt is the check-in time).
-  const [news, reviews] = await Promise.all([
-    Visit.find({ date: today, token: { $exists: true } }, { deptCode: 1, token: 1 }).lean(),
-    Visit.find(
-      { reviewToken: { $exists: true }, lane: 'REVIEW', arrivalAt: { $gte: dayStart } },
-      { deptCode: 1, reviewToken: 1 },
-    ).lean(),
-  ]);
-  const targets = counterTargets(today, [
-    ...news.map((v) => ({ deptCode: v.deptCode, lane: 'NEW' as const, token: v.token ?? null })),
-    ...reviews.map((v) => ({
-      deptCode: v.deptCode,
-      lane: 'REVIEW' as const,
-      token: v.reviewToken ?? null,
-    })),
-  ]);
+  const targets = await realTokenMaxima(today);
   const counters: Record<string, number | null> = {};
   for (const dept of DEPT_CODES) {
     for (const lane of ['NEW', 'REVIEW'] as const) {
       const id = `${today}:${dept}:${lane}`;
       const seq = targets.get(id);
-      if (seq) {
-        await Counter.updateOne({ _id: id }, { $set: { seq } }, { upsert: true });
-        counters[id] = seq;
-      } else {
-        await Counter.deleteOne({ _id: id });
-        counters[id] = null;
-      }
+      if (seq) await Counter.updateOne({ _id: id }, { $set: { seq } }, { upsert: true });
+      else await Counter.deleteOne({ _id: id });
+      // A real registration may have stored a token between the read and the $set:
+      // re-read and only ever raise the counter. One still in flight past this re-read
+      // hits the unique token index and retries on the next value (`withFreshToken`).
+      const again = (await realTokenMaxima(today, dept, lane)).get(id) ?? 0;
+      const after = again
+        ? await Counter.findOneAndUpdate(
+            { _id: id },
+            { $max: { seq: again } },
+            { upsert: true, returnDocument: 'after' },
+          ).lean()
+        : await Counter.findById(id).lean();
+      counters[id] = after?.seq ?? null;
     }
     emitEvent(queueChanged(dept));
     emitEvent(rosterChanged(dept));

@@ -74,6 +74,19 @@ const fusionSchema = new Schema(
   { _id: false },
 );
 
+/** One ended consult (approved §16 addition, Prompt 13 review): appended on Complete,
+ *  Order tests or Refer in either lane, never cleared, so a review keeps the first
+ *  consult's times (§7.7 estimates and §20.2 consult time read these). */
+const consultEntrySchema = new Schema(
+  {
+    lane: { type: String, enum: LANES, required: true },
+    startAt: { type: Date, required: true },
+    endAt: { type: Date, required: true },
+    doctorId: { type: Schema.Types.ObjectId, ref: 'Doctor', required: true },
+  },
+  { _id: false },
+);
+
 const visitSchema = new Schema(
   {
     publicId: { type: String, required: true, unique: true },
@@ -84,6 +97,9 @@ const visitSchema = new Schema(
     outcome: { type: String, enum: VISIT_OUTCOMES },
     token: String,
     reviewToken: String,
+    /** IST date of the review check-in, the day `reviewToken` was issued (approved §16
+     *  addition, Prompt 13 review); `date` stays the first registration date. */
+    reviewDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
     date: { type: String, required: true, match: /^\d{4}-\d{2}-\d{2}$/ },
     band: { type: String, enum: BANDS, required: true },
     tags: { type: [{ type: String, enum: VISIT_TAGS }], default: [] },
@@ -93,6 +109,7 @@ const visitSchema = new Schema(
     calledAt: Date,
     consultStartAt: Date,
     consultEndAt: Date,
+    consults: { type: [consultEntrySchema], default: [] },
     doctorId: { type: Schema.Types.ObjectId, ref: 'Doctor' },
     roomCode: String,
 
@@ -127,6 +144,20 @@ const visitSchema = new Schema(
 );
 visitSchema.index({ deptCode: 1, status: 1, lane: 1 });
 visitSchema.index({ date: 1, deptCode: 1 });
+visitSchema.index({ deptCode: 1, 'consults.endAt': -1 });
+// A token is never stored twice on one day (Prompt 13 review); `nextToken` users retry
+// on the next counter value when they hit these (`withFreshToken`).
+visitSchema.index(
+  { date: 1, token: 1 },
+  { unique: true, partialFilterExpression: { token: { $exists: true } } },
+);
+visitSchema.index(
+  { reviewDate: 1, reviewToken: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { reviewDate: { $exists: true }, reviewToken: { $exists: true } },
+  },
+);
 
 export type VisitDoc = InferSchemaType<typeof visitSchema>;
 export const Visit = model('Visit', visitSchema);

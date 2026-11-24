@@ -69,15 +69,18 @@ async function readable<T extends RawEntry>(items: T[]) {
   return items.map((i) => {
     const v = i.visitId ? byVisit.get(i.visitId.toString()) : undefined;
     const details = (i.details ?? {}) as Record<string, unknown>;
-    // The token the patient held when it happened: a review action shows the review token.
+    // The token the patient held when it happened, stored by audit() (Prompt 13 review),
+    // so a review-lane action shows the review token. Older entries without it fall back
+    // to the visit's tokens now.
     const reviewAction =
       details.lane === 'REVIEW' || i.action === 'CHECK_IN' || details.reviewToken !== undefined;
+    const fallback = v ? ((reviewAction ? v.reviewToken : undefined) ?? v.token ?? null) : null;
     return {
       ...i,
       details,
       isSimulated: i.isSimulated ?? false,
       actorName: names.get(i.actorUserId.toString()) ?? null,
-      token: v ? ((reviewAction ? v.reviewToken : undefined) ?? v.token ?? null) : null,
+      token: typeof details.token === 'string' ? details.token : fallback,
       deptCode: v?.deptCode ?? (typeof details.dept === 'string' ? details.dept : null),
     };
   });

@@ -251,6 +251,13 @@
       - **One stall:** for about 20 s the server sent nothing to Ollama, and the 6 s LLM timer fired late. One simulated triage (32.6 s) and the real M-003 (17.9 s) ended FAILED and fell back to rules, and registration still completed. Likely macOS memory pressure (swap 4.4 of 5.1 GB) pausing the node process; not proven.
     - The dev database is left freshly seeded plus those 3 real "Live Patient" visits, with the close times back at the defaults.
 
+- **Prompt 13 review fixes (2026-11-24):**
+  - **`Visit.consults`** `[{ lane, startAt, endAt, doctorId }]`: appended when a consult ends (Complete, Order tests, Refer, both lanes; `endedConsult` in `visits/consult.ts`), never cleared. Stats consult time and the §7.7 `recentConsultDurations` (now an aggregation over the entries) read it, so a first consult still counts after the review check-in. Seed backfills it (1 entry, 2 for reviewed visits). Resolves the Prompt 2 known issue "a review consult overwrites the first consult's times". `consultStartAt`/`consultEndAt` stay as the current consult's pair.
+  - **Audit token:** `audit()` stores the visit's current `lane` and `token` (the review token in the Review lane) in `details`; `GET /audit` shows `details.token` (older entries fall back as before).
+  - **Reset counters:** after each `$set`/delete, Reset re-reads the highest real token for that counter and raises it with `$max`. Partial unique indexes on `(date, token)` and `(reviewDate, reviewToken)`; registration, refer and check-in go through `withFreshToken`, which retries on the next counter value after a duplicate-key error (up to 10 tries).
+  - **Reset doctors:** after the delete, every BUSY roster row of today whose doctor has no CALLED/IN_CONSULT visit goes back to AVAILABLE (was: only doctors busy with a simulated patient when Reset started).
+  - **Tests:** 882 server (9 new + 4 rewritten; all 13 fail on the old code), 374 client, 37 e2e. Dev DB reseeded.
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -455,6 +462,12 @@
   - `GET /stats/today` payload (shape in `services/stats/load.ts`); without `dept` it adds `byDept`.
   - **`POST /demo/preload`** (new, 202). `POST /demo/start` and `/demo/preload` take the §19.2 controls (zod `demoConfigSchema`). `GET /demo/status` → running, config, defaults, preload progress, activity, errors, simulated counts by status, doctors with `driver`, `datasetPairs`, `afterClose`. `POST /demo/reset` → `{ deleted, status }`.
 
+- **§16 additions (Prompt 13 review, approved 2026-11-24):**
+  - **`Visit.consults: [{ lane, startAt, endAt, doctorId }]`**, one per ended consult, never cleared (finding 1).
+  - **`Visit.reviewDate`** (IST check-in date, set at T12): the day the review token was issued. You approved it instead of the asked-for `(date, reviewToken)` index, which would have refused two same-day registrations checked in on different days (both NR-001) and still let two NR-001 through on one check-in day. Reset reads review tokens by `reviewDate` (was `arrivalAt`).
+  - Indexes: unique partial `(date, token)` where token exists; unique partial `(reviewDate, reviewToken)` where both exist; `(deptCode, consults.endAt)`.
+  - Every audit entry about a visit has `details.lane` and `details.token` (finding 2).
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
@@ -463,7 +476,6 @@
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
 - Room `mapX/mapY` are placeholder grid values.
 - Not in this phase: wayfinding / "Show me the way" and the floor map (§11.5, §28).
-- Review check-in (T12) clears `consultStartAt`/`consultEndAt` (one pair per visit in §16), so a visit's first-consult duration drops out of the NEW-lane §7.7 average once it is reviewed (accepted for v0.1).
 - The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
 - `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
 - The server now needs local Mongo running (`brew services start mongodb-community`).
@@ -516,6 +528,8 @@
   - Live session round 2: one ~20 s stall of the server process (no Ollama traffic, the 6 s LLM timer fired ~12 s late) on the 8 GB Mac with swap nearly full. Two triages fell back to rules as designed. Close other apps before a demo (see the Prompt 9 latency note); measure event-loop lag next time if it repeats.
   - `datasets/` is gitignored: without the AANLIB pairs, bot neurologists order CT instead of MRI + PET (the Demo page says so).
   - Running the e2e reseeds the dev database (as before); the demo spec and the soak script leave no simulated data behind.
+  - Reset frees every BUSY doctor with no CALLED/IN_CONSULT visit. A doctor whose *Call next* has locked the roster (BUSY) but not yet claimed a patient at that instant is set AVAILABLE and then gets the patient, so the roster shows AVAILABLE until that consult ends. A second call is still refused (one patient per doctor). Very narrow; not handled.
+  - A token skipped by `withFreshToken` (duplicate after a Reset race) leaves a gap in that day's sequence, like the refer-rollback gap.
   - Stats "seen" and waits use today's audit entries, so entries deleted by Reset drop out of the numbers (intended: simulated activity disappears).
 
 ## Next step

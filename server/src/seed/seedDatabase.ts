@@ -127,6 +127,10 @@ function buildVisit(ctx: Ctx, a: ConsultArgs): Record<string, unknown> {
     calledAt: a.calledAt,
     consultStartAt,
     consultEndAt,
+    // Approved §16 addition: one entry per ended consult (a review adds its own below).
+    consults: [
+      { lane: 'NEW', startAt: consultStartAt, endAt: consultEndAt, doctorId: a.doctor._id },
+    ],
     doctorId: a.doctor._id,
     roomCode: a.doctor.room,
     rejoinCount: 0,
@@ -183,10 +187,15 @@ function buildVisit(ctx: Ctx, a: ConsultArgs): Record<string, unknown> {
     Object.assign(visit, {
       lane: 'REVIEW',
       reviewToken: ctx.tokens.next(reviewDate, a.dept, 'REVIEW'),
+      reviewDate,
       arrivalAt: checkIn, // REVIEW: check-in time (§16)
       calledAt: called,
       consultStartAt: start,
       consultEndAt: end,
+      consults: [
+        ...(visit.consults as unknown[]),
+        { lane: 'REVIEW', startAt: start, endAt: end, doctorId: a.doctor._id },
+      ],
       review: { notes: a.review.notes, advice: a.review.advice },
       updatedAt: end,
     });

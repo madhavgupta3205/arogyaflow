@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { istDateTime } from '../lib/date.js';
+import { istDate, istDateTime } from '../lib/date.js';
 import {
   Counter,
   Department,
@@ -146,6 +146,29 @@ describe('seedDatabase', () => {
     expect(new Set(keys).size).toBe(keys.length);
     expect(await Counter.countDocuments()).toBe(counts.counters);
     expect(await Counter.findById(`${visits[0]!.date}:${visits[0]!.deptCode}:NEW`)).not.toBeNull();
+  });
+
+  it('consults and reviewDate are backfilled (Prompt 13 review §16 additions)', async () => {
+    const visits = await Visit.find().lean();
+    for (const v of visits) {
+      const lanes = v.consults.map((c) => c.lane);
+      expect(lanes).toEqual(v.lane === 'REVIEW' ? ['NEW', 'REVIEW'] : ['NEW']);
+      expect(v.consults[0]!.doctorId).toBeDefined();
+      const last = v.consults.at(-1)!;
+      expect(last.startAt).toEqual(v.consultStartAt);
+      expect(last.endAt).toEqual(v.consultEndAt);
+      if (v.lane === 'REVIEW') {
+        expect(v.reviewDate).toBe(istDate(v.arrivalAt)); // the check-in day
+        expect(v.consults[0]!.endAt.getTime()).toBeLessThan(v.arrivalAt.getTime());
+      } else {
+        expect(v.reviewDate).toBeUndefined();
+      }
+    }
+    // Review tokens are unique per check-in day.
+    const reviews = visits.filter((v) => v.reviewToken);
+    expect(new Set(reviews.map((v) => `${v.reviewDate}:${v.reviewToken}`)).size).toBe(
+      reviews.length,
+    );
   });
 
   it('test orders use §9.1 keys and locations', async () => {

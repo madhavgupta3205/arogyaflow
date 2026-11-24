@@ -10,6 +10,8 @@ import {
   type ApiHospital,
 } from '../test/apiFixtures.js';
 import { useMemoryMongo } from '../test/memoryMongo.js';
+import { TestOrder } from '../models/TestOrder.js';
+import { markReportsReady } from '../services/visits/reviews.js';
 
 useMemoryMongo();
 const clock = useApiClock();
@@ -73,6 +75,37 @@ describe('GET /stats/today (§20.2)', () => {
     expect(m.dept).toBe('M');
     expect(m.counts.registered).toBe(2);
     expect(m.byDept).toBeUndefined();
+  });
+
+  it('a New consult that ended in Order tests still counts after the review check-in', async () => {
+    clock.set(at('09:00'));
+    const reg = await registerViaApi(h.tokens.staff);
+    const id = reg.body.visit._id;
+    clock.set(at('09:05'));
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    clock.set(at('09:12'));
+    const ordered = await post(`/visits/${id}/order-tests`, h.tokens.m1, {
+      tests: [{ testKey: 'SUGAR' }],
+    });
+    expect(ordered.status).toBe(200);
+    await TestOrder.updateMany({ visitId: id }, { $set: { status: 'COMPLETED' } });
+    await markReportsReady(id);
+    clock.set(at('11:00'));
+    expect((await post(`/visits/${id}/check-in`, h.tokens.staff)).status).toBe(200);
+
+    let s = (await get('/stats/today', h.tokens.staff)).body;
+    expect(s.consult.NEW).toEqual({ count: 1, avgMinutes: 7 });
+    expect(s.consult.REVIEW).toEqual({ count: 0, avgMinutes: null });
+
+    clock.set(at('11:05'));
+    await post('/queues/next', h.tokens.m1);
+    await post(`/visits/${id}/start`, h.tokens.m1);
+    clock.set(at('11:08'));
+    await post(`/visits/${id}/complete`, h.tokens.m1, {});
+    s = (await get('/stats/today?dept=M', h.tokens.staff)).body;
+    expect(s.consult.NEW).toEqual({ count: 1, avgMinutes: 7 });
+    expect(s.consult.REVIEW).toEqual({ count: 1, avgMinutes: 3 });
   });
 
   it('a patient still waiting past maxWaitMinutes counts as capped', async () => {

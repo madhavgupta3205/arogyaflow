@@ -13,9 +13,9 @@ import {
   audit,
   emitVisitAndQueue,
   loadVisit,
-  nextToken,
   type SystemCtx,
   type TransitionCtx,
+  withFreshToken,
 } from './common.js';
 import { assertTransition } from './stateMachine.js';
 
@@ -85,34 +85,38 @@ export async function checkInReview(
   const reserve = !!preferred && preferred.status !== 'OFF_DUTY';
 
   assertTransition(visit, 'T12'); // before a review token is used up
-  const updated = await applyTransition(visit, 'T12', {
-    set: {
-      lane: 'REVIEW',
-      reviewToken: await nextToken(date, visit.deptCode, 'REVIEW'),
-      arrivalAt: ctx.now,
-      // Each waiting episode gets its own rejoin (§7.4 maxRejoins), so a NEW-lane
-      // rejoin doesn't use up the review's one.
-      rejoinCount: 0,
-      ...(reserve
-        ? {
-            reviewReservedUntil: new Date(
-              ctx.now.getTime() + s.reviewReservationMinutes * MS_PER_MINUTE,
-            ),
-          }
-        : {}),
-    },
-    unset: [
-      ...(reserve ? [] : ['reviewReservedUntil']),
-      'rejoinPosition',
-      'rejoinedAt',
-      'doctorId',
-      'roomCode',
-      'calledAt',
-      // The first consult's times must not count as a REVIEW consult (§7.7).
-      'consultStartAt',
-      'consultEndAt',
-    ],
-  });
+  const updated = await withFreshToken(date, visit.deptCode, 'REVIEW', (reviewToken) =>
+    applyTransition(visit, 'T12', {
+      set: {
+        lane: 'REVIEW',
+        reviewToken,
+        reviewDate: date,
+        arrivalAt: ctx.now,
+        // Each waiting episode gets its own rejoin (§7.4 maxRejoins), so a NEW-lane
+        // rejoin doesn't use up the review's one.
+        rejoinCount: 0,
+        ...(reserve
+          ? {
+              reviewReservedUntil: new Date(
+                ctx.now.getTime() + s.reviewReservationMinutes * MS_PER_MINUTE,
+              ),
+            }
+          : {}),
+      },
+      unset: [
+        ...(reserve ? [] : ['reviewReservedUntil']),
+        'rejoinPosition',
+        'rejoinedAt',
+        'doctorId',
+        'roomCode',
+        'calledAt',
+        // The current-consult pair restarts for the review; the first consult stays in
+        // `consults` (§7.7, §20.2).
+        'consultStartAt',
+        'consultEndAt',
+      ],
+    }),
+  );
   await audit(ctx, 'CHECK_IN', visit._id, {
     reviewToken: updated.reviewToken,
     reservedFor: reserve ? visit.preferredDoctorId?.toString() : null,

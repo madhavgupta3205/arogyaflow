@@ -387,30 +387,60 @@ describe('T14 / T15 — review consult', () => {
     return startConsult(ctx(h.m1, at('11:02')), v._id);
   }
 
-  it('§7.7: first-consult times never leak into REVIEW durations (cleared at T12 and T4)', async () => {
+  it('§7.7: the first consult stays in NEW durations after check-in; the review adds a REVIEW one', async () => {
     // NEW consult 09:06 → tests ordered 09:10 (4 min) → check-in 11:00 → review consult 11:02.
     const v = await reportsReady(at('09:00'));
+    expect(await recentConsultDurations('M', 'NEW')).toEqual([4]);
     const checkedIn = await checkInReview(ctx(staff, at('11:00')), v._id);
     expect(checkedIn.consultStartAt).toBeUndefined();
     expect(checkedIn.consultEndAt).toBeUndefined();
+    expect(checkedIn.consults).toHaveLength(1); // never cleared by T12
+    expect(await recentConsultDurations('M', 'NEW')).toEqual([4]);
     expect(await recentConsultDurations('M', 'REVIEW')).toEqual([]);
 
     await callNext(ctx(h.m1, at('11:01')));
     const started = await startConsult(ctx(h.m1, at('11:02')), v._id);
     expect(started.consultStartAt).toEqual(at('11:02'));
-    expect(started.consultEndAt).toBeUndefined();
-    // IN_CONSULT: no negative (11:02 → 09:10) and no NEW-lane 4 min.
+    // IN_CONSULT: no entry yet, so no negative (11:02 → 09:10) duration.
     expect(await recentConsultDurations('M', 'REVIEW')).toEqual([]);
 
-    await completeConsult(ctx(h.m1, at('11:05')), v._id);
+    const done = await completeConsult(ctx(h.m1, at('11:05')), v._id);
     expect(await recentConsultDurations('M', 'REVIEW')).toEqual([3]);
+    expect(await recentConsultDurations('M', 'NEW')).toEqual([4]);
+    expect(done.consults).toEqual([
+      { lane: 'NEW', startAt: at('09:06'), endAt: at('09:10'), doctorId: h.m1.doctorId },
+      { lane: 'REVIEW', startAt: at('11:02'), endAt: at('11:05'), doctorId: h.m1.doctorId },
+    ]);
   });
 
-  it('§7.7: recentConsultDurations skips IN_CONSULT visits and end-before-start pairs', async () => {
+  it("§7.7: wait estimates read both lanes' consults, including first consults of reviewed visits", async () => {
+    // Three NEW consults of 4 min each, all later checked in for review.
+    const v = await reportsReady(at('09:00'), h.m1);
+    const r1 = await reportsReady(at('09:20'), h.m2);
+    const r2 = await reportsReady(at('09:40'), h.m2);
+    await checkInReview(ctx(staff, at('11:00')), v._id);
+    await callNext(ctx(h.m1, at('11:01')));
+    await startConsult(ctx(h.m1, at('11:02')), v._id);
+    await completeConsult(ctx(h.m1, at('11:10')), v._id); // REVIEW 8 min
+    await checkInReview(ctx(staff, at('11:30')), r1._id);
+    await checkInReview(ctx(staff, at('11:31')), r2._id);
+    const waiting = [];
+    for (const t of ['11:20', '11:21', '11:22'])
+      waiting.push(await register(h, 'M', 'ROUTINE', at(t)));
+
+    // NEW: 2 ahead × 4 min ÷ 2 doctors = 4 (the default 5 min if the first consults were lost).
+    const w = await getWaitEstimate(waiting[2]!._id, at('11:40'));
+    expect(w).toMatchObject({ ahead: 2, estimate: { kind: 'RANGE', estimate: 4 } });
+    // REVIEW: 1 ahead × 8 min ÷ 2 doctors = 4.
+    const r = await getWaitEstimate(r2._id, at('11:40'));
+    expect(r).toMatchObject({ ahead: 1, estimate: { kind: 'RANGE', estimate: 4 } });
+  });
+
+  it('§7.7: recentConsultDurations skips end-before-start entries', async () => {
     const v = await inConsult(at('09:00')); // consultStartAt 09:06
-    await Visit.updateOne({ _id: v._id }, { $set: { consultEndAt: at('09:01') } });
-    expect(await recentConsultDurations('M', 'NEW')).toEqual([]); // IN_CONSULT
-    await Visit.updateOne({ _id: v._id }, { $set: { status: 'COMPLETED', outcome: 'TREATED' } });
+    expect(await recentConsultDurations('M', 'NEW')).toEqual([]); // IN_CONSULT: no entry
+    await completeConsult(ctx(h.m1, at('09:08')), v._id);
+    await Visit.updateOne({ _id: v._id }, { $set: { 'consults.0.endAt': at('09:01') } });
     expect(await recentConsultDurations('M', 'NEW')).toEqual([]); // end < start
   });
 
@@ -456,6 +486,10 @@ describe('T10 — referral (§7.6)', () => {
       consultEndAt: at('09:30'),
     });
     expect(original.referredToVisitId?.equals(referral._id)).toBe(true);
+    expect(original.consults).toEqual([
+      { lane: 'NEW', startAt: at('09:06'), endAt: at('09:30'), doctorId: h.m1.doctorId },
+    ]);
+    expect(referral.consults).toEqual([]); // the referral copy starts with no consult
     expect(referral).toMatchObject({
       deptCode: 'N',
       lane: 'NEW',

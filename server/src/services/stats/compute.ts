@@ -16,8 +16,8 @@ export interface StatsVisit {
   date: string;
   arrivalAt: Date;
   missedAt?: Date | null;
-  consultStartAt?: Date | null;
-  consultEndAt?: Date | null;
+  /** Every ended consult of the visit (`Visit.consults`), both lanes. */
+  consults: { lane: Lane; startAt: Date; endAt: Date }[];
   referredFromVisitId?: string | null;
   confidence?: string | null;
   llmStatus?: string | null;
@@ -100,7 +100,8 @@ const sameDay = (d: Date | null | undefined, dayStart: Date, now: Date) =>
  *   `maxWaitMinutes`;
  * - band changes: BAND_CHANGED by STAFF vs DOCTOR; specific calls: CALL_SPECIFIC;
  * - triage: over the registered visits; fallback = FAILED ÷ (OK + FAILED);
- * - consult: `consultEndAt − consultStartAt` of consults that ended today, by lane.
+ * - consult: `endAt − startAt` of `Visit.consults` entries that ended today, by the
+ *   lane the consult was in (a first consult still counts after the review check-in).
  */
 export function computeStats(
   input: StatsInput,
@@ -163,14 +164,14 @@ export function computeStats(
 
   const consult = (lane: Lane) => {
     const mins = visits
+      .flatMap((v) => v.consults)
       .filter(
-        (v) =>
-          v.lane === lane &&
-          v.consultStartAt &&
-          sameDay(v.consultEndAt, dayStart, now) &&
-          v.consultEndAt!.getTime() >= v.consultStartAt.getTime(),
+        (c) =>
+          c.lane === lane &&
+          sameDay(c.endAt, dayStart, now) &&
+          c.endAt.getTime() >= c.startAt.getTime(),
       )
-      .map((v) => (v.consultEndAt!.getTime() - v.consultStartAt!.getTime()) / MIN);
+      .map((c) => (c.endAt.getTime() - c.startAt.getTime()) / MIN);
     return {
       count: mins.length,
       avgMinutes: mins.length ? round1(mins.reduce((a, b) => a + b, 0) / mins.length) : null,

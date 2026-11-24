@@ -6,7 +6,7 @@ import type { Band, DeptCode } from '../../models/enums.js';
 import { Visit, type VisitDoc } from '../../models/Visit.js';
 import { emitEvent, queueChanged } from '../../socket/events.js';
 import type { LeanVisit } from '../queue/queries.js';
-import { audit, nextToken, oid, type TransitionCtx } from './common.js';
+import { audit, oid, withFreshToken, type TransitionCtx } from './common.js';
 import { TRANSITIONS } from './stateMachine.js';
 
 /** The triage record as confirmed at the desk (built by the triage pipeline, Prompt 3). */
@@ -58,20 +58,22 @@ export async function registerVisit(ctx: TransitionCtx, input: RegisterInput): P
 
   const date = istDate(ctx.now);
   const t = TRANSITIONS.T1;
-  const visit = await Visit.create({
-    publicId: nanoid(10), // PRD §12.2
-    patientId: oid(input.patientId),
-    deptCode: input.deptCode,
-    lane: 'NEW',
-    status: t.to,
-    token: await nextToken(date, input.deptCode, 'NEW'),
-    date,
-    band: input.band,
-    tags: input.tags ?? [],
-    triage: input.triage,
-    arrivalAt: ctx.now,
-    isSimulated: input.isSimulated ?? false,
-  });
+  const visit = await withFreshToken(date, input.deptCode, 'NEW', (token) =>
+    Visit.create({
+      publicId: nanoid(10), // PRD §12.2
+      patientId: oid(input.patientId),
+      deptCode: input.deptCode,
+      lane: 'NEW',
+      status: t.to,
+      token,
+      date,
+      band: input.band,
+      tags: input.tags ?? [],
+      triage: input.triage,
+      arrivalAt: ctx.now,
+      isSimulated: input.isSimulated ?? false,
+    }),
+  );
   if (redFlags.length > 0) {
     await audit(
       ctx,

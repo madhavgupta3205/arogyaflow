@@ -68,6 +68,7 @@ export async function applyTransition(
     unset?: string[];
     inc?: Record<string, number>;
     addToSet?: Record<string, unknown>;
+    push?: Record<string, unknown>;
     filter?: Record<string, unknown>;
   } = {},
 ): Promise<LeanVisit> {
@@ -81,6 +82,7 @@ export async function applyTransition(
         : {}),
       ...(update.inc ? { $inc: update.inc } : {}),
       ...(update.addToSet ? { $addToSet: update.addToSet } : {}),
+      ...(update.push ? { $push: update.push } : {}),
     },
     { returnDocument: 'after' },
   ).lean<LeanVisit>();
@@ -101,6 +103,46 @@ export async function nextToken(date: string, dept: DeptCode, lane: Lane): Promi
   return formatToken(dept, lane, c.seq);
 }
 
+/** Attempts at a token before giving up (each duplicate takes the next counter value). */
+export const TOKEN_ATTEMPTS = 10;
+
+/** True for a duplicate-key error on the (date, token) or (reviewDate, reviewToken) index. */
+export function isDuplicateTokenError(err: unknown, lane: Lane): boolean {
+  const e = err as { code?: number; keyPattern?: Record<string, unknown> } | null;
+  if (e?.code !== 11000) return false;
+  return !!e.keyPattern && (lane === 'NEW' ? 'token' : 'reviewToken') in e.keyPattern;
+}
+
+/**
+ * Runs `use` with a fresh §12.1 token; if the write hits the unique token index (a
+ * counter put back by demo Reset while a real registration was in flight), it retries
+ * with the next counter value, so a token is never stored twice on one day.
+ */
+export async function withFreshToken<T>(
+  date: string,
+  dept: DeptCode,
+  lane: Lane,
+  use: (token: string) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const token = await nextToken(date, dept, lane);
+    try {
+      return await use(token);
+    } catch (err) {
+      if (attempt >= TOKEN_ATTEMPTS || !isDuplicateTokenError(err, lane)) throw err;
+    }
+  }
+}
+
+/** The token a visit holds now: the review token in the Review lane. */
+export function currentToken(v: {
+  lane?: string | null;
+  token?: string | null;
+  reviewToken?: string | null;
+}): string | null {
+  return (v.lane === 'REVIEW' ? v.reviewToken : undefined) ?? v.token ?? null;
+}
+
 export async function audit(
   ctx: TransitionCtx,
   action: AuditAction,
@@ -108,16 +150,26 @@ export async function audit(
   details: Record<string, unknown> = {},
   reason?: string,
 ): Promise<void> {
+  const v = visitId
+    ? await Visit.findById(oid(visitId), {
+        isSimulated: 1,
+        lane: 1,
+        token: 1,
+        reviewToken: 1,
+      }).lean()
+    : null;
   // §19.3: an entry about a simulated visit is simulated too, whoever acted (a human
   // doctor calling a demo patient), so Reset removes it with the visit.
-  const sim = visitId ? !!(await Visit.exists({ _id: oid(visitId), isSimulated: true })) : false;
+  const sim = !!v?.isSimulated;
   await AuditLog.create({
     at: ctx.now,
     actorUserId: oid(ctx.actor.userId),
     actorRole: ctx.actor.role,
     action,
     ...(visitId ? { visitId: oid(visitId) } : {}),
-    details,
+    // The lane and token the visit holds now (Prompt 13 review), so the audit row shows
+    // the token the patient had when it happened, even after a later review check-in.
+    details: v ? { lane: v.lane, token: currentToken(v), ...details } : details,
     ...(reason ? { reason } : {}),
     isSimulated: sim,
   });

@@ -17,10 +17,10 @@ import {
   emitVisitAndQueue,
   freeDoctor,
   loadVisit,
-  nextToken,
   oid,
   requireDoctor,
   type TransitionCtx,
+  withFreshToken,
 } from './common.js';
 import { appendReviewEntry } from './reviewNotes.js';
 import { assertTransition, byLane } from './stateMachine.js';
@@ -59,6 +59,22 @@ function notesSet(
   );
 }
 
+/**
+ * The consult that ends now, appended to `Visit.consults` (approved §16 addition): kept
+ * through check-in and later transitions, so both lanes' consults count in §7.7 and §20.2.
+ * The transition's filter (IN_CONSULT, this doctor) keeps `consultStartAt` current.
+ */
+export function endedConsult(
+  visit: Pick<LeanVisit, 'lane' | 'consultStartAt'>,
+  doctorId: Types.ObjectId,
+  now: Date,
+): Record<string, unknown> | undefined {
+  if (!visit.consultStartAt) return undefined;
+  return {
+    consults: { lane: visit.lane, startAt: visit.consultStartAt, endAt: now, doctorId },
+  };
+}
+
 async function loadOwnInConsult(ctx: TransitionCtx, visitId: Types.ObjectId | string) {
   const doctorId = requireDoctor(ctx);
   const visit = await loadVisit(visitId);
@@ -75,6 +91,7 @@ export async function completeConsult(
   const { doctorId, visit } = await loadOwnInConsult(ctx, visitId);
   const updated = await applyTransition(visit, byLane(visit.lane, 'T8', 'T15_COMPLETE'), {
     set: { consultEndAt: ctx.now, ...notesSet(visit, ctx.now, notes) },
+    push: endedConsult(visit, doctorId, ctx.now),
     filter: { doctorId },
   });
   await freeDoctor(doctorId, visit.deptCode, ctx.now);
@@ -128,6 +145,7 @@ export async function orderTests(
         ...notesSet(visit, ctx.now, notes),
       },
       unset: ['reviewReservedUntil', 'rejoinPosition', 'rejoinedAt'],
+      push: endedConsult(visit, doctorId, ctx.now),
       filter: { doctorId },
     });
   } catch (err) {
@@ -172,22 +190,24 @@ export async function refer(
   const newId = new Types.ObjectId();
   const date = istDate(ctx.now);
   const band = input.band ?? visit.band;
-  const created = await Visit.create({
-    _id: newId,
-    publicId: nanoid(10),
-    patientId: visit.patientId,
-    deptCode: input.targetDept,
-    lane: 'NEW',
-    status: 'WAITING',
-    token: await nextToken(date, input.targetDept, 'NEW'),
-    date,
-    band,
-    tags: ['REFERRAL'],
-    triage: visit.triage,
-    arrivalAt: visit.arrivalAt, // §7.6: keeps waiting credit
-    referredFromVisitId: visit._id,
-    isSimulated: visit.isSimulated,
-  });
+  const created = await withFreshToken(date, input.targetDept, 'NEW', (token) =>
+    Visit.create({
+      _id: newId,
+      publicId: nanoid(10),
+      patientId: visit.patientId,
+      deptCode: input.targetDept,
+      lane: 'NEW',
+      status: 'WAITING',
+      token,
+      date,
+      band,
+      tags: ['REFERRAL'],
+      triage: visit.triage,
+      arrivalAt: visit.arrivalAt, // §7.6: keeps waiting credit
+      referredFromVisitId: visit._id,
+      isSimulated: visit.isSimulated,
+    }),
+  );
   const referral = created.toObject() as LeanVisit;
 
   let original: LeanVisit;
@@ -198,6 +218,7 @@ export async function refer(
         referredToVisitId: newId,
         ...notesSet(visit, ctx.now, input.notes),
       },
+      push: endedConsult(visit, doctorId, ctx.now),
       filter: { doctorId },
     });
   } catch (err) {

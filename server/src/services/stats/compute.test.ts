@@ -21,9 +21,15 @@ function visit(o: Partial<StatsVisit> = {}): StatsVisit {
     arrivalAt: at('10:00'),
     confidence: 'HIGH',
     llmStatus: 'OK',
+    consults: [],
     ...o,
   };
 }
+const consult = (lane: 'NEW' | 'REVIEW', start: Date, end: Date) => ({
+  lane,
+  startAt: start,
+  endAt: end,
+});
 function call(
   v: StatsVisit,
   when: string,
@@ -190,24 +196,41 @@ describe('computeStats (§20.2)', () => {
 
   it('consult time by lane for consults ended today', () => {
     const visits = [
-      visit({ status: 'COMPLETED', consultStartAt: at('10:00'), consultEndAt: at('10:04') }),
-      visit({ status: 'COMPLETED', consultStartAt: at('10:10'), consultEndAt: at('10:16') }),
+      visit({ status: 'COMPLETED', consults: [consult('NEW', at('10:00'), at('10:04'))] }),
+      visit({ status: 'COMPLETED', consults: [consult('NEW', at('10:10'), at('10:16'))] }),
       visit({
         status: 'COMPLETED',
         lane: 'REVIEW',
-        consultStartAt: at('11:00'),
-        consultEndAt: at('11:02'),
+        consults: [consult('REVIEW', at('11:00'), at('11:02'))],
       }),
-      visit({ status: 'IN_CONSULT', consultStartAt: at('11:50') }),
+      visit({ status: 'IN_CONSULT' }), // no entry until the consult ends
       visit({
         status: 'COMPLETED',
-        consultStartAt: at('15:00', '2026-11-15'),
-        consultEndAt: at('15:09', '2026-11-15'),
+        consults: [consult('NEW', at('15:00', '2026-11-15'), at('15:09', '2026-11-15'))],
       }),
     ];
     const s = computeStats({ visits, audits: [] }, opts);
     expect(s.consult.NEW).toEqual({ count: 2, avgMinutes: 5 });
     expect(s.consult.REVIEW).toEqual({ count: 1, avgMinutes: 2 });
+  });
+
+  it('a New consult ended today still counts after the visit moved to the Review lane', () => {
+    const reviewed = visit({
+      lane: 'REVIEW',
+      status: 'WAITING',
+      consults: [consult('NEW', at('09:00'), at('09:06'))],
+    });
+    const twice = visit({
+      lane: 'REVIEW',
+      status: 'COMPLETED',
+      consults: [
+        consult('NEW', at('09:10'), at('09:14')),
+        consult('REVIEW', at('11:00'), at('11:03')),
+      ],
+    });
+    const s = computeStats({ visits: [reviewed, twice], audits: [] }, opts);
+    expect(s.consult.NEW).toEqual({ count: 2, avgMinutes: 5 });
+    expect(s.consult.REVIEW).toEqual({ count: 1, avgMinutes: 3 });
   });
 
   it('dept filter: only that dept’s visits and audit entries; yesterday’s audit ignored', () => {
