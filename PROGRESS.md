@@ -468,14 +468,15 @@
   - Indexes: unique partial `(date, token)` where token exists; unique partial `(reviewDate, reviewToken)` where both exist; `(deptCode, consults.endAt)`.
   - Every audit entry about a visit has `details.lane` and `details.token` (finding 2).
 
+- **Wayfinding → Phase 2 (approved 2026-11-26):** no floor map or AR in v0.1. The patient page shows each destination as text (location name + floor, EN/HI); a 2D floor map and AR wayfinding (Unity prototype from the mid-sem review) are Phase 2. PRD §11.5, §26, §27, §28 Q2 updated; BUILD_PLAN Prompt 15 dropped.
+
 ## Known issues
 - npm 11 `allowScripts` warns about esbuild/fsevents install scripts; harmless (esbuild binary ships via `@esbuild/darwin-arm64`). Dev server and build work.
 - Default `python3` is 3.13; fusion-service uses `/opt/homebrew/bin/python3.11` (already installed).
 - SwinFusion repo has no licence (academic use + citation only); AANLIB images are educational use, cite the atlas.
 - Triage has no negation handling ("no chest pain" still matches CHEST_PAIN). Accepted: a false red flag is caught at staff confirmation. Past tense isn't handled either ("behosh ho gaye the" still raises UNCONSCIOUS), so Gurpreet's seeded text was reworded to "ghar par ek baar daura jaisa pada tha, ab hosh mein hain".
 - A refer rolled back after losing the transition has already used a token in the target dept, so that dept's token sequence skips a number (rare: only on a concurrent action on the same visit).
-- Room `mapX/mapY` are placeholder grid values.
-- Not in this phase: wayfinding / "Show me the way" and the floor map (§11.5, §28).
+- Room `mapX/mapY` are placeholder grid values (Phase 2 floor map; unused in v0.1).
 - The registration race rollback runs after `queue:changed` was emitted and a token was used (rare double-submit only).
 - `npm audit` reports 5 high/moderate issues in the typescript-eslint dev tooling (minimatch). Dev-only, not from the new packages.
 - The server now needs local Mongo running (`brew services start mongodb-community`).

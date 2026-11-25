@@ -210,7 +210,7 @@ Read PRD.md §19 and §20. Build the Stats page (§20.2 with a Recharts bar char
 Write eval/queue_sim per PRD §25.1 using SimPy, reading the same config values as the server. Compare FIFO vs AROGYAflow for 2 and 3 doctors, 40–70 arrivals/hour, 20 seeds. Output charts and a table: median and p90 wait per band, max routine wait, % over 90 min, review wait. Explain the results to me in plain words. Commit.
 ```
 
-**Prompt 15 — wayfinding** *(decide AR vs 2D map before this; default = 2D map)*
+**Prompt 15 — wayfinding** — **Dropped (2026-11-26).** v0.1 shows each test location as text (name + floor, EN/HI) on the patient page; the 2D floor map and AR wayfinding are Phase 2 (PRD §27, §28 Q2). Original prompt kept for reference:
 ```
 Read PRD.md §5.2 and §11.5. Build a simple web floor-map page (SVG, Ground and First floor) using the rooms' mapX/mapY, highlighting a route from the Waiting Hall to the destination, opened from the patient page's "Show me the way" buttons. Hindi + English labels. Commit.
 ```
@@ -236,7 +236,7 @@ Use a subagent to check the app against every acceptance criterion in PRD.md §3
 1. Summary prefetch on call (keep on-demand)
 2. Fancy demo bots (keep Preload morning + manual)
 3. Stats chart (keep the numbers table)
-4. Wayfinding page (show test locations as text)
+4. ~~Wayfinding page (show test locations as text)~~ — cut 2026-11-26 (Phase 2)
 5. Manual "Try fusion again" button
 6. Hindi voice (keep English voice + Hindi text)
 
@@ -244,5 +244,5 @@ Use a subagent to check the app against every acceptance criterion in PRD.md §3
 
 ## Decisions still open
 - **Patient self-registration:** build as staff-only; add pre-fill later only if there's time.
-- **AR vs 2D map:** decide by Sat 21 Nov. Default: 2D map.
+- ~~**AR vs 2D map:**~~ resolved 2026-11-26: neither in v0.1 (locations as text); both Phase 2.
 - **Fusion model:** decided by the Day 0 spike. If no medical weights work by Tue, tell Claude and pick the fallback in PRD §10.2.

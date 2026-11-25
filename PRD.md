@@ -764,7 +764,7 @@ Left navigation: **Register · Queues · Check-in · Missed · Roster · Stats �
   - `CALLED`: full-screen alert "Go to Room 102 now" (vibration + beep if the page is open).
   - `IN_CONSULT`: "With Dr. Kaur in Room 102".
   - `MISSED`: "You missed your call. Please go to the registration desk within {mm:ss} to rejoin."
-  - `TESTS_PENDING`: list of tests → location + floor + status (Pending/Done); **Show me the way** button per location (**TBD**, see §28).
+  - `TESTS_PENDING`: list of tests → location name + floor (EN/HI) + status (Pending/Done). *(Phase 2)* a 2D floor map and AR wayfinding per location (§27, §28 Q2).
   - `REPORTS_READY`: "All reports ready. Come to the registration desk to check in for review. Valid until {date}."
   - `COMPLETED`: outcome message (treated → "Visit complete. Advice: …"; referred → auto-switches to the new visit; emergency → "Please go to Emergency E-1"; no-show/expired → explanation).
 - "Almost your turn" banner when ahead ≤ 3.
@@ -867,7 +867,7 @@ Reconnect: clients refetch everything on reconnect.
 Department { _id, code: 'M'|'O'|'N', name, nameHi }
 
 Room       { _id, code: '102', name, nameHi, type: 'REGISTRATION'|'WAITING'|'EMERGENCY'|'CONSULT'|'LAB'|'RADIOLOGY',
-             deptCode?: string, floor: 'Ground'|'First', mapX?: number, mapY?: number }
+             deptCode?: string, floor: 'Ground'|'First', mapX?: number, mapY?: number }   // mapX/mapY: Phase 2 floor map, unused in v0.1
 
 Doctor     { _id, name, deptCode, userId }
 
@@ -1224,7 +1224,7 @@ arogyaflow/
 |---|---|---|
 | 1 | 2–8 Nov | Repo + tooling; models + seed; auth; Register with keyword + rules triage (no LLM yet); New-lane ordering + Call next + Doctor View basics; TV board basic; Socket.IO wiring; **Spikes:** Ollama model benchmark (pick `llmModel`), fusion model runs on Mac with one pair |
 | 2 | 9–15 Nov | LLM triage + confidence + red-flag flow + band changes; Missed/rejoin; Patient Page + slip + QR; i18n EN/HI + TTS; tests ordering + Diagnostics Desk + uploads; Review lane + check-in + reservation; referrals |
-| 3 | 16–22 Nov | Fusion service + auto-trigger + fusion viewer; estimates; Stats + Audit; housekeeping job; Demo mode + bots; wayfinding (per TBD decision); SimPy simulation; fusion eval script |
+| 3 | 16–22 Nov | Fusion service + auto-trigger + fusion viewer; estimates; Stats + Audit; housekeeping job; Demo mode + bots; wayfinding as text (map/AR Phase 2, §28 Q2); SimPy simulation; fusion eval script |
 | 4 | 23–28 Nov | Doctor validation of triage; language check; final metrics; bug bash; report and slides update; rules poster; rehearsal of the §6.4 story ×3 |
 | – | 29 Nov | Final evaluation |
 
@@ -1232,7 +1232,7 @@ arogyaflow/
 
 ## 27. Out of scope / future work (to present as Phase 2)
 
-Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day rosters · senior/junior escalation ("Escalate to consultant") · multi-scan fusion · SMS/WhatsApp/email notifications · billing and pharmacy · admin panel · privacy, consent and DPDP compliance · emergency department module · paediatrics department · DICOM support and PACS/HIS integration · multi-hospital deployment · cloud hosting · regulatory approval and clinical trials · continuous model improvement · **LLM case summary (AI prose)**: overview, key points, recurring issues and advice written by the local LLM on top of the v0.1 code-built case history, with citation/dose checks, caching and "Out of date", prefetch, Copy to notes, feedback and the §8A.11 evaluation (PRD §8A, Phase 2).
+Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day rosters · senior/junior escalation ("Escalate to consultant") · multi-scan fusion · SMS/WhatsApp/email notifications · billing and pharmacy · admin panel · privacy, consent and DPDP compliance · emergency department module · paediatrics department · DICOM support and PACS/HIS integration · multi-hospital deployment · cloud hosting · regulatory approval and clinical trials · continuous model improvement · **2D floor map and AR wayfinding** (Unity prototype from the mid-sem review) · **LLM case summary (AI prose)**: overview, key points, recurring issues and advice written by the local LLM on top of the v0.1 code-built case history, with citation/dose checks, caching and "Out of date", prefetch, Copy to notes, feedback and the §8A.11 evaluation (PRD §8A, Phase 2).
 
 ---
 
@@ -1241,7 +1241,7 @@ Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day
 | # | Question | Options | Needed by |
 |---|---|---|---|
 | Q1 | Can patients pre-fill registration themselves (QR at entrance) before staff confirm? | (a) Patient pre-fills, staff confirm · (b) Staff only | Week 2 |
-| Q2 | Wayfinding / AR approach | (a) Existing Unity/Immersal AR app (if it runs) linked from the patient page · (b) Web 2D floor map with highlighted route · (c) Both: 2D map default + AR link | Week 3 |
+| Q2 | Wayfinding / AR approach | **Resolved (2026-11-26):** v0.1 shows each destination as text (location name + floor, EN/HI) on the patient page; a 2D floor map and AR wayfinding are Phase 2 (§27) | Week 3 |
 | Q3 | Final Ollama model | Benchmark `llama3.2:3b`, `qwen2.5:3b`, `qwen2.5:7b` | End of Week 1 |
 | Q4 | Final fusion model and weights | SwinFusion or alternative (spike) | End of Week 1 |
 | Q5 | Doctor for triage validation | Name / availability | Week 3 |
