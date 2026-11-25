@@ -1,5 +1,7 @@
 # Progress
 
+**Status: v0.1 complete (2026-11-26).** All acceptance criteria AC1–AC34 (v0.1 scope) pass. Open: the doctor-labelled triage targets (§2.3, §25.2), the 30-minute demo run (§25.5) and the rehearsal checks under *Not fixed*.
+
 ## Done
 - **Prompt 0 — scaffold (2026-11-15):** npm-workspaces monorepo per PRD §23.2. `server/` (Express 5 + Socket.IO + TS, Vitest), `client/` (Vite 8 + React 19 + TS, Tailwind v4, shadcn/ui Button, IBM Plex fonts, arogya-ui tokens in `client/src/index.css`). Root `npm run dev` runs both; Vite proxies `/api` and `/socket.io` to :4000. Empty `fusion-service/`, `eval/{queue_sim,triage_eval,fusion_eval}`, `datasets/`, `uploads/` (last two gitignored). Only endpoint: `GET /api/health`.
 
@@ -258,6 +260,24 @@
   - **Reset doctors:** after the delete, every BUSY roster row of today whose doctor has no CALLED/IN_CONSULT visit goes back to AVAILABLE (was: only doctors busy with a simulated patient when Reset started).
   - **Tests:** 882 server (9 new + 4 rewritten; all 13 fail on the old code), 374 client, 37 e2e. Dev DB reseeded.
 
+- **Prompt 16 — final acceptance sweep (2026-11-26, PRD §30, §8A.12, §2.3):** a fresh-context subagent checked every criterion against tests, command output and code.
+  - **Sweep result:**
+    - **AC1–AC34: all PASS.** The Phase-2 §8A ACs are N/A and marked so in the PRD.
+    - **§2.3:** 6 of 9 PASS. Fusion was PARTIAL until the PRD recorded the mask; it now PASSES with a note. Red-flag detection and band agreement against doctor labels are PARTIAL (needs a doctor).
+    - **No user-facing placeholder text.** The dev styleguide routes are behind `import.meta.env.DEV`.
+    - **No unrecorded code/PRD contradictions.**
+    - **FAILs:** PRD TBDs and the README.
+  - **Fixed:**
+    - **PRD TBDs:** `llmModel` = `llama3.2:3b` (§8.7, §18, §23.1); fusion = SwinFusion (§10.2). §28: Q1 staff only, Q3, Q4 and Q6 (No) resolved; Q5 (doctor) stays open. §27 lists patient pre-fill and self check-in.
+    - **Fusion mask in the PRD:** §10.4, §10.5 and the §2.3 row now state the background mask and that it was chosen *after* seeing the raw scores (raw 2 of 4 metrics, masked 3 of 4). `eval/fusion_eval/REPORT.md` reports both raw and masked results. §2.3 fusion: **PASS, with the mask (raw results also reported)**.
+    - **Overload in the PRD:** §29 gains an overload-risk row (default 3: §7.2 kept as built).
+    - **README rewritten:**
+      - fresh-Mac setup: `llama3.2:3b`, both venvs, weights, dataset script, Playwright browser, seed and logins
+      - every npm script
+      - demo-day steps: close heavy apps, reseed, the settings script, Ollama warm-up, Medicine at 0% driven by Dr. Anil, `demo:soak`
+    - **§25.3 age/gender swaps:** `eval/triage_eval/swaps.test.ts` (13 tests). It runs 5 cases through the keyword + rules pipeline at ages 8, 30, 50 and 70 and genders M/F/O. Gender never changes the result. Age changes the band only through an age rule (checked to fire: Routine → Priority at 70 by "Age ≥ 65"). A red flag stays Urgent at every age. The LLM never sees age or gender, so the rules pipeline is the whole check.
+  - **Tests (re-run after the fixes):** typecheck OK; 895 server, 374 client; 60 fusion pytest; 771 eval pytest; 37 e2e (2.7 min, no flakes); lint and format OK. The sweep also re-ran `eval:queue` and `eval:fusion` in a scratch copy (results identical) and `bench:triage` for llama3.2:3b · vocab (median 1.56 s, p95 1.99 s, 100% LLM red-flag recall).
+
 ## Decisions
 - TypeScript pinned to `~6.0.3`: typescript-eslint 8 doesn't support TS 7 yet.
 - shadcn uses the unified `radix-ui` package (current shadcn default). Button tweaked to the skill: weight 600, no shadow on outline.
@@ -468,6 +488,14 @@
   - Indexes: unique partial `(date, token)` where token exists; unique partial `(reviewDate, reviewToken)` where both exist; `(deptCode, consults.endAt)`.
   - Every audit entry about a visit has `details.lane` and `details.token` (finding 2).
 
+- **Prompt 16 answers (approved 2026-11-26, all defaults):**
+  - Doctor-labelled §2.3 targets stay PARTIAL. §28 Q5 stays open.
+  - Age/gender swaps are checked on the rules pipeline.
+  - Overload: §7.2 kept as built and recorded in PRD §29.
+  - Fusion PASS is noted "with the mask (chosen after the raw scores), raw also reported".
+  - AC20 "by ear" and AC1 printing count as PASS on test evidence and are left to the rehearsal.
+  - Evals were run where Ollama and the datasets were available.
+  - An e2e spec that fails once and then passes is recorded as a flake (none happened).
 - **Wayfinding → Phase 2 (approved 2026-11-26):** no floor map or AR in v0.1. The patient page shows each destination as text (location name + floor, EN/HI); a 2D floor map and AR wayfinding (Unity prototype from the mid-sem review) are Phase 2. PRD §11.5, §26, §27, §28 Q2 updated; BUILD_PLAN Prompt 15 dropped.
 
 ## Known issues
@@ -511,10 +539,10 @@
 - llama3.2:3b is weak on Hinglish symptoms itself (30%; qwen2.5:3b 80%); the keywords bring the pipeline to 70%.
 - LLM latency depends on the Mac's state: with macOS media analysis running (~200% CPU, 5 GB swap) the same models took 4.6–6.9 s median, and the 6 s timeout would fall back to rules often. Close heavy apps before a demo.
 - The keyword lists miss some phrasings the LLM catches: "seene mein bahut tez dard" (words between), "a snake bit", "fits right now", "knees hurting". Not changed in Prompt 9.
-- The 30 benchmark sentences are still author-written, not doctor-labelled, and the models and prompt variants were compared on the same set (§25.2 doctor validation and the §25.3 age/gender swaps are still to do).
+- The 30 benchmark sentences are still author-written, not doctor-labelled, and the models and prompt variants were compared on the same set (§25.2 doctor validation still to do; the §25.3 age/gender swaps are done on the rules pipeline, Prompt 16).
 - `warmUpKeywords` is tested only on the warm path; the cold cost (~0.7 s) was measured by hand and in the benchmark.
 
-- **Overload: the 90-min cap overrides urgency** (Prompt 14 simulation). With 2–3× more patients than doctors can see, everyone in the backlog is capped, and §7.2 puts capped patients ahead of new Urgent ones, so urgent waits match FIFO (2 doctors at 55/70 per hour). Up to ρ 1.05 this never happens. A possible PRD change, not made here: keep URGENT ahead of capped Priority/Routine patients. Needs your decision.
+- **Overload: the 90-min cap overrides urgency** (Prompt 14 simulation). With 2–3× more patients than doctors can see, everyone in the backlog is capped, and §7.2 puts capped patients ahead of new Urgent ones, so urgent waits match FIFO (2 doctors at 55/70 per hour). Up to ρ 1.05 this never happens. **Decided (2026-11-26, Prompt 16):** kept as §7.2 specifies for v0.1; recorded as a risk in PRD §29 (keeping URGENT ahead of capped patients is a Phase 2 option).
 - The queue simulation leaves out rejoins (§7.4), referrals (§7.6), breaks (§7.8), call specific, walking time and the morning arrival peak; arrivals are synthetic Poisson. Listed in `eval/queue_sim/REPORT.md`.
 
 - **AI case summary is not built (moved to Phase 2, Prompt 12 scope change).** Still open from §8A: the LLM summary, citation and dose checks, cache and "Out of date", prefetch, queue and timeout, the AI ACs, the §8A.11 evaluation, and deleting summaries on demo reset. PRD §8A now marks these *(Phase 2)*. **Phase 2 hooks already in the code, unused in v0.1:** the `CaseSummary` model, the AuditLog actions `SUMMARY_GENERATED` / `SUMMARY_COPIED_TO_NOTES`, and the Settings `summaryEnabled`, `summaryPrefetchOnCall`, `summaryTimeoutMs`, `summaryMaxConcurrent`; the response's `summary`/`stale` fields and `inputHash`.
@@ -533,8 +561,15 @@
   - A token skipped by `withFreshToken` (duplicate after a Reset race) leaves a gap in that day's sequence, like the refer-rollback gap.
   - Stats "seen" and waits use today's audit entries, so entries deleted by Reset drop out of the numbers (intended: simulated activity disappears).
 
+## Not fixed (v0.1)
+- **§2.3 doctor-labelled targets** (100% of doctor-labelled red flags, ≥ 75% band agreement). These need a doctor to label the 30 cases (§25.2, PRD §28 Q5). The benchmark CSVs already hold each case's `pipeline_band` and red flags; red flags are scored against `cases.json`, while band agreement needs the doctor's band added per case. Author-labelled results: pipeline red-flag recall 12/12.
+- **§25.5 30-minute demo-mode run.** Recorded soak rounds were 10 min (full) and 5 min (Medicine at 0%). `demo:soak` was not re-run in the sweep: it was 00:2x IST, and a Preload before 01:40 IST dates arrivals to the previous day. Run `npm run demo:soak -w server -- --round full --minutes 30` at the rehearsal.
+- **Rehearsal-only checks:** AC20 voice by ear (Hindi voice depends on the machine); AC1 printing on a real 80 mm printer and scanning the slip's QR with a phone (the e2e checks the QR's encoded value).
+- **Overload ordering** (capped ahead of Urgent at 2–3× load): kept by decision, PRD §29.
+
 ## Next step
-- Next prompt in the build plan. Before the panel: a demo rehearsal with `npm run demo:soak` and the README "Demo day" steps. The AI case summary is Phase 2 (§8A.6–§8A.9 on top of `services/summary/`). Open decision for you: whether URGENT should stay ahead of capped patients in overload (Prompt 14 report). Re-run the triage benchmark after any prompt or model change (`npm run bench:triage`) and the fusion evaluation after any fusion change (`npm run eval:fusion`).
+- **Next step: doctor validation on 26 Nov.** The doctor labels the 30 triage cases with a band and red flags (§25.2). Add them to `cases.json`, run `npm run bench:triage`, and compare with `pipeline_band`: band agreement, confusion matrix, red-flag sensitivity (closes the §2.3 PARTIALs and §28 Q5).
+- Then the 30-min `demo:soak` and the §6.4 story rehearsal ×3 (voice by ear, print and scan a slip), and the report/slides with these results only (fusion: raw and masked).
 
 ## Review: Hindi drafts (Prompt 7) — approved 2026-11-18 (with the पर्ची काउंटर change)
 Source: `client/src/i18n/hi.json` (`patient.*`, `tv.*`, `rules.*`) and `server/src/services/public/rules.ts`.

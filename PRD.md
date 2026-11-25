@@ -5,7 +5,7 @@
 **Institute:** CSE Department, Thapar Institute of Engineering & Technology, Patiala · CPG No. 107
 **Build team:** 1 developer + Claude (Claude Code for implementation)
 
-> Items marked **TBD** are open decisions. Everything else is decided for v0.1 and can be changed on review.
+> The one open decision left is in §28 (Q5). Everything else is decided for v0.1 and can be changed on review.
 
 ---
 
@@ -39,7 +39,7 @@
 25. Evaluation and evidence for the panel
 26. Build plan and milestones
 27. Out of scope / future work
-28. Open questions (TBD)
+28. Open questions
 29. Risks and mitigations
 30. Acceptance criteria (master checklist)
 31. Glossary
@@ -100,7 +100,7 @@ Appointments/online booking, billing, pharmacy, SMS/email, admin panel, privacy/
 | Same band across English / Hinglish / Hindi phrasings | ≥ 80% of cases |
 | Triage response time | ≤ 3 s typical; hard fallback at 6 s |
 | Call next → TV/patient page update | ≤ 1 s |
-| Fusion model vs. averaging baseline | Better on at least 3 of 4 reported metrics |
+| Fusion model vs. averaging baseline | Better on at least 3 of 4 reported metrics (met with the §10.4 background mask, which was chosen after the raw scores; raw: 2 of 4 — both reported) |
 | End-to-end demo | All flows in §6 run live without manual DB edits |
 
 ---
@@ -438,7 +438,7 @@ Rules live in `triage/rules.ts` as data (array of rule objects) so they can be r
 
 ### 8.7 LLM contract (Ollama)
 - Endpoint: `POST http://localhost:11434/api/chat`
-- Model: **TBD after benchmark in Week 1** — candidates: `llama3.2:3b`, `qwen2.5:3b`, `qwen2.5:7b` (pick the best accuracy within 3 s on the Mac).
+- Model: **`llama3.2:3b`** with the `vocab` prompt (chosen by the Week 1 benchmark, `npm run bench:triage`, `eval/triage_eval/results/REPORT.md`; candidates were `llama3.2:3b`, `qwen2.5:3b`, `phi3:mini` — `qwen2.5:7b` does not fit the 8 GB Mac). Rule: within the latency limits, the LLM's own red-flag recall first, then pipeline symptom accuracy.
 - Options: `temperature: 0`, `format: <JSON schema>`, `keep_alive: 30m`; warm-up call on server start.
 - System prompt includes: role ("extract symptoms, do not diagnose"), the canonical symptom keys and red-flag keys, and 6 few-shot examples (2 English, 2 Hinglish, 2 Hindi).
 - Output schema:
@@ -651,7 +651,7 @@ Reading text from uploaded PDFs/images (OCR) · summarising across hospitals or 
 MRI shows brain **structure**; PET shows brain **activity**. Fusion combines an aligned MRI slice and PET slice into one image so the doctor sees both together. It is a **visual aid, not a diagnosis**.
 
 ### 10.2 Model
-- Use an **existing open-source hybrid CNN-Transformer fusion model** with medical (MRI-PET/SPECT) support. Primary candidate: **SwinFusion** (verify repo, licence, pretrained weights and Mac compatibility in the Week 1 spike). Fallback: another published CNN-Transformer medical fusion model with available weights. **TBD: final model after spike.**
+- Use an **existing open-source hybrid CNN-Transformer fusion model** with medical (MRI-PET/SPECT) support. Primary candidate: **SwinFusion** (verify repo, licence, pretrained weights and Mac compatibility in the Week 1 spike). Fallback: another published CNN-Transformer medical fusion model with available weights. **Decided (spike, 2026-11-16): SwinFusion with its pretrained PET-MRI weights** (`fusion-service/download_weights.sh`; runs on MPS, ≈ 1.7 s per pair).
 - If pretrained medical weights are unavailable: fine-tune on the dataset below using Colab.
 - **Baseline:** pixel-wise averaging (and optionally maximum selection) of the two inputs.
 
@@ -667,6 +667,7 @@ MRI shows brain **structure**; PET shows brain **activity**. Fusion combines an 
 | `POST /fuse` | multipart: `mri` (image), `pet` (image), `method` = `model` \| `average` (default `model`) | `{ fusedImageBase64, metrics: { entropy, ssim, mutualInformation, qabf }, method, model, ms }` |
 
 - Device: Apple MPS if available, else CPU.
+- **Background mask** (`fusion-service/app/masking.py`): after fusion, the fused luminance is set to 0 wherever both the MRI and the PET Y channel are ≤ 10 (near black), the same for every method; returned metrics are computed on the masked image. **The mask was adopted after seeing the raw scores** (SwinFusion leaves a dark-grey background that costs it SSIM): raw, SwinFusion beats averaging on 2 of 4 metrics; masked, on 3 of 4. `eval/fusion_eval/REPORT.md` reports **both** the raw and the masked results.
 - Node calls `/fuse` with a 60 s timeout; on success saves the fused PNG next to the orders and stores metrics; on failure sets `fusionStatus = FAILED` and the doctor sees only the originals plus "Fusion unavailable".
 - `fusionStatus`: `NOT_APPLICABLE` → `PENDING` → `READY` / `FAILED`.
 
@@ -677,6 +678,8 @@ MRI shows brain **structure**; PET shows brain **activity**. Fusion combines an 
 | SSIM | Structural similarity to the sources (average of SSIM with MRI and with PET) | Higher (0–1) |
 | Mutual Information (MI) | How much information from both sources survived | Higher |
 | Qabf | How well edges from both sources are kept | Higher (0–1) |
+
+The evaluation (`npm run eval:fusion`) scores every method both raw and with the §10.4 background mask; both scorings are reported (see §10.4 for why the mask was added).
 
 ### 10.6 Doctor's fusion viewer
 - Three panels: **MRI | PET | Fused**, same size, synced zoom.
@@ -1023,7 +1026,7 @@ Base URL `/api`. JSON unless noted. Auth via `Authorization: Bearer <JWT>`. Erro
 | `almostTurnThreshold` | `3` | "Almost your turn" when this many or fewer ahead |
 | `opdOpenTime` / `opdCloseTime` | `09:00` / `16:00` | Day-end handling (T16) |
 | `registrationCloseTime` | `13:00` | After this, Register shows a warning (not blocked) |
-| `llmModel` | TBD (Week 1 benchmark) | Ollama model name |
+| `llmModel` | `llama3.2:3b` (Week 1 benchmark, §8.7) | Ollama model name |
 | `llmTimeoutMs` | `6000` | Triage LLM timeout |
 | `fusionServiceUrl` | `http://localhost:8001` | Python service |
 | `fusionTimeoutMs` | `60000` | Fusion call timeout |
@@ -1134,7 +1137,7 @@ Every action in the `AuditLog.action` list is recorded with actor, time, visit a
 | Frontend | React + Vite + **TypeScript**, Tailwind CSS, shadcn/ui, React Router, TanStack Query, socket.io-client, i18next, qrcode.react, Recharts |
 | Backend | Node.js + Express + **TypeScript**, Mongoose, Socket.IO, zod, bcrypt, jsonwebtoken, multer, nanoid |
 | Database | MongoDB 7 (local install or Docker) |
-| LLM | Ollama (local), model TBD |
+| LLM | Ollama (local), `llama3.2:3b` |
 | Fusion service | Python 3.11, FastAPI, Uvicorn, PyTorch (MPS), OpenCV/scikit-image, NumPy |
 | Evaluation | Python: SimPy, pandas, matplotlib, scikit-image |
 | Testing | Vitest (server + client), Supertest; pytest for fusion |
@@ -1232,20 +1235,20 @@ arogyaflow/
 
 ## 27. Out of scope / future work (to present as Phase 2)
 
-Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day rosters · senior/junior escalation ("Escalate to consultant") · multi-scan fusion · SMS/WhatsApp/email notifications · billing and pharmacy · admin panel · privacy, consent and DPDP compliance · emergency department module · paediatrics department · DICOM support and PACS/HIS integration · multi-hospital deployment · cloud hosting · regulatory approval and clinical trials · continuous model improvement · **2D floor map and AR wayfinding** (Unity prototype from the mid-sem review) · **LLM case summary (AI prose)**: overview, key points, recurring issues and advice written by the local LLM on top of the v0.1 code-built case history, with citation/dose checks, caching and "Out of date", prefetch, Copy to notes, feedback and the §8A.11 evaluation (PRD §8A, Phase 2).
+Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day rosters · senior/junior escalation ("Escalate to consultant") · multi-scan fusion · SMS/WhatsApp/email notifications · billing and pharmacy · admin panel · privacy, consent and DPDP compliance · emergency department module · paediatrics department · DICOM support and PACS/HIS integration · multi-hospital deployment · cloud hosting · regulatory approval and clinical trials · continuous model improvement · patient pre-fill of registration and self check-in for review (§28 Q1, Q6) · **2D floor map and AR wayfinding** (Unity prototype from the mid-sem review) · **LLM case summary (AI prose)**: overview, key points, recurring issues and advice written by the local LLM on top of the v0.1 code-built case history, with citation/dose checks, caching and "Out of date", prefetch, Copy to notes, feedback and the §8A.11 evaluation (PRD §8A, Phase 2).
 
 ---
 
-## 28. Open questions (TBD)
+## 28. Open questions
 
 | # | Question | Options | Needed by |
 |---|---|---|---|
-| Q1 | Can patients pre-fill registration themselves (QR at entrance) before staff confirm? | (a) Patient pre-fills, staff confirm · (b) Staff only | Week 2 |
+| Q1 | Can patients pre-fill registration themselves (QR at entrance) before staff confirm? | **Resolved: (b) staff only** in v0.1; patient pre-fill is Phase 2 (§27) | Week 2 |
 | Q2 | Wayfinding / AR approach | **Resolved (2026-11-26):** v0.1 shows each destination as text (location name + floor, EN/HI) on the patient page; a 2D floor map and AR wayfinding are Phase 2 (§27) | Week 3 |
-| Q3 | Final Ollama model | Benchmark `llama3.2:3b`, `qwen2.5:3b`, `qwen2.5:7b` | End of Week 1 |
-| Q4 | Final fusion model and weights | SwinFusion or alternative (spike) | End of Week 1 |
-| Q5 | Doctor for triage validation | Name / availability | Week 3 |
-| Q6 | Patient self check-in for review from the patient page (depends on Q1) | Yes / No | Week 2 |
+| Q3 | Final Ollama model | **Resolved: `llama3.2:3b`** + `vocab` prompt (§8.7) | End of Week 1 |
+| Q4 | Final fusion model and weights | **Resolved: SwinFusion**, pretrained PET-MRI weights (§10.2) | End of Week 1 |
+| Q5 | Doctor for triage validation | **Open:** name / availability; until then the 30 triage cases are author-labelled and the doctor-label targets in §2.3 are not measured | Week 3 |
+| Q6 | Patient self check-in for review from the patient page (depends on Q1) | **Resolved: No** in v0.1 (staff check-in at the desk); Phase 2 with Q1 | Week 2 |
 
 ---
 
@@ -1261,6 +1264,7 @@ Appointments and ABHA-based booking · ABDM Scan & Share integration · unit-day
 | Earlier reports contained results not from own runs | Integrity risk at final eval | Replace all with results from §25 scripts; keep code and logs ready |
 | Live demo failure | Bad impression | Rehearse; seeded data; screen recording backup |
 | Network issues at venue | Phones can't reach server | Mobile hotspot from the presenter's phone; patient page also demoable on the laptop |
+| Sustained overload (arrivals 2–3× what the doctors can see) | Everyone in the backlog passes the 90-min cap, and §7.2 puts capped patients ahead of new Urgent ones, so Urgent waits fall back to FIFO (queue simulation, `eval/queue_sim/REPORT.md`) | Kept as specified for v0.1 (§2.3 targets are at normal load; never happens up to ρ 1.05). In a real deployment: more doctors on the roster, or keep URGENT ahead of capped Priority/Routine patients (a §7.2 change, Phase 2 decision) |
 
 ---
 
